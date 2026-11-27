@@ -4,6 +4,7 @@ import { useApp } from '../lib/store';
 import { useI18n } from '../lib/preferences';
 import { Button, Modal, useToast } from './ui';
 import './group-bank-account.css';
+import { isNativeApp } from '../native/platform';
 
 export function GroupBankAccount() {
   const { settings } = useApp();
@@ -19,7 +20,8 @@ export function GroupBankAccount() {
     copying.current = true;
     let copied = false;
     try {
-      if (navigator.clipboard?.writeText) { await navigator.clipboard.writeText(account); copied = true; }
+      if(isNativeApp){const {Clipboard}=await import('@capacitor/clipboard');await Clipboard.write({string:account});copied=true;}
+      else if (navigator.clipboard?.writeText) { await navigator.clipboard.writeText(account); copied = true; }
     } catch { /* In-app browsers may block the Clipboard API. */ }
     if (!copied) {
       const previous = document.activeElement as HTMLElement | null;

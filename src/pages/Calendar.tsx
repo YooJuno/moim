@@ -23,6 +23,7 @@ import { MvpVoting } from '../components/MvpVoting';
 import { calendarSignature } from '../lib/google-calendar';
 import { MonthGrid, MonthNavigation } from './ScheduleGrid';
 import { useDraftClose } from '../components/useDraftClose';
+import { saveFile } from '../native/files';
 import './schedule.css';
 import './calendar-mobile.css';
 export function Calendar() {
@@ -131,7 +132,7 @@ function EventDetail({ event, onClose, onEdit, onDelete }: {
         return <InviteShare event={event} onClose={() => setShareOpen(false)}/>;
     if (calendarOpen)
         return <GoogleCalendarInvite event={event} onClose={() => setCalendarOpen(false)}/>;
-    return <Modal title={event.title} onClose={onClose} footer={<div className="event-detail-footer"><div>{app.isAdmin && <><IconButton label={t("일정 수정")} icon={Pencil} onClick={onEdit}/><IconButton label={t("일정 삭제")} icon={Trash2} onClick={onDelete}/><IconButton label={t("문자 알림")} icon={MessageSquare} onClick={() => setSmsOpen(true)}/></>}<IconButton label={t("일정 공유")} icon={Share2} onClick={() => setShareOpen(true)}/><IconButton label={t("캘린더 파일 저장")} icon={Download} onClick={() => downloadEvent(event)}/></div><Button icon={X} iconOnly variant="secondary" onClick={onClose}>{t("닫기")}</Button></div>}>
+    return <Modal title={event.title} onClose={onClose} footer={<div className="event-detail-footer"><div>{app.isAdmin && <><IconButton label={t("일정 수정")} icon={Pencil} onClick={onEdit}/><IconButton label={t("일정 삭제")} icon={Trash2} onClick={onDelete}/><IconButton label={t("문자 알림")} icon={MessageSquare} onClick={() => setSmsOpen(true)}/></>}<IconButton label={t("일정 공유")} icon={Share2} onClick={() => setShareOpen(true)}/><IconButton label={t("캘린더 파일 저장")} icon={Download} onClick={() => void downloadEvent(event).catch(error=>toast(errorMessage(error), 'error'))}/></div><Button icon={X} iconOnly variant="secondary" onClick={onClose}>{t("닫기")}</Button></div>}>
     <div className="event-detail-date"><div className="event-date-icon"><CalendarDays size={24}/></div><div><strong>{formatDate(event.date, { year: 'numeric', month: 'long', day: 'numeric', weekday: 'short' })}</strong><p>{event.start}–{event.end}{getHoliday(event.date) && <span className="event-holiday">{t(getHoliday(event.date) || "")}</span>}</p></div>{event.pollId && <Badge tone="blue">{t("투표로 확정")}</Badge>}</div>
     <div className="event-location"><MapPin size={19}/><span>{event.location || t("장소 추후 안내")}</span></div>{event.location && <MapLinks location={event.location}/>}
     {event.description && <p className="event-description">{event.description}</p>}
@@ -190,14 +191,9 @@ function EventEditor({ event, initialDate, onClose, onSaved }: {
     <Field label={t("상세 내용")}><textarea value={description} onChange={e => setDescription(e.target.value)} maxLength={4000} rows={3} placeholder={t("준비물, 안내사항 등")}/></Field>
   </form></Modal>{draft.confirmation}</>;
 }
-function downloadEvent(event: MoimEvent) {
+async function downloadEvent(event: MoimEvent) {
     const escape = (value: string) => value.replace(/\\/g, '\\\\').replace(/\r?\n/g, '\\n').replace(/,/g, '\\,').replace(/;/g, '\\;');
     const utc = (date: string, time: string) => new Date(`${date}T${time}:00+09:00`).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
     const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//MOIM//Meeting//KO', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', 'BEGIN:VEVENT', `UID:${event.id}@moim.local`, `DTSTAMP:${new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '')}`, `DTSTART:${utc(event.date, event.start)}`, `DTEND:${utc(event.date, event.end)}`, `SUMMARY:${escape(event.title)}`, `LOCATION:${escape(event.location)}`, `DESCRIPTION:${escape(event.description)}`, 'END:VEVENT', 'END:VCALENDAR'];
-    const url = URL.createObjectURL(new Blob([lines.join('\r\n') + '\r\n'], { type: 'text/calendar;charset=utf-8' }));
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = `${event.title.replace(/[<>:"/\\|?*]/g, '') || '모임'}.ics`;
-    anchor.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    await saveFile(new Blob([lines.join('\r\n') + '\r\n'], { type: 'text/calendar;charset=utf-8' }), `${event.title.replace(/[<>:"/\\|?*]/g, '') || '모임'}.ics`);
 }

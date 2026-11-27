@@ -1,8 +1,9 @@
+import { isNativeApp } from '../native/platform';
 // Official SDK 2.8.4 (2026-10-19); URL and SRI verified against Kakao's download page.
 const SDK_URL = 'https://t1.kakaocdn.net/kakao_js_sdk/2.8.4/kakao.min.js';
 const SDK_INTEGRITY = 'sha384-BGX7Wb16GmRFagri4bLJV2DgipVZaU2AI812GZtHtHzzDQJnfHasDXN5houxv45w';
 const key = String(import.meta.env.VITE_KAKAO_JS_KEY ?? '').trim();
-export const kakaoShareConfigured = Boolean(key);
+export const kakaoShareConfigured = Boolean(key) && !isNativeApp;
 interface KakaoShareSdk {
   init: (key: string) => void;
   isInitialized: () => boolean;

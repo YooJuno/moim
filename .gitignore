@@ -12,6 +12,9 @@ test-results/
 *.tsbuildinfo
 
 dist-demo/
+dist-ios/
+dist-ios-demo/
+ios/App/App/GoogleService-Info.plist
 
 .dev.vars
 .dev.vars.local

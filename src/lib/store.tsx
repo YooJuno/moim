@@ -24,6 +24,7 @@ import { classifyBankTransactions, MAX_BANK_IMPORT_ROWS } from './bank-import';
 import type { TelemetryContext } from '../../shared/error-telemetry';
 import { useTimeBoundary } from './useTimeBoundary';
 import { isPollOpen } from './poll-list';
+import { isNativeApp } from '../native/platform';
 
 function queueCalendarSync(batch: {set:(reference:DocumentReference<DocumentData>,data:DocumentData)=>unknown}, eventId: string, memberId: string) {
   const id=`${eventId}_${memberId}`;
@@ -206,7 +207,7 @@ export function AppProvider({children}: {children: ReactNode}) {
       if(!forceAccountPicker && auth.currentUser && !self){setAuthRetry(attempt=>attempt+1);return;}
       await signInWithGoogle(auth);
     },
-    async logout() { if(isDemo) { setDemoSignedIn(false); return; } if(auth) await signOut(auth); },
+    async logout() { if(isDemo) { setDemoSignedIn(false); return; } if(auth) await signOut(auth); if(isNativeApp)await Promise.all([import('../native/google').then(module=>module.clearNativeGoogleSession()),import('../native/auth-state').then(module=>module.clearNativeAttempt())]).catch(()=>{}); },
     async saveSettings(settings) {
       admin();if(!settingsReady)throw new Error('모임 정보를 불러오는 중이에요. 잠시 후 다시 시도해 주세요.');const base={name:settings.name.trim(),description:settings.description.trim(),...(settings.photoURL ? {photoURL:settings.photoURL}:{})};
       if(!base.name || base.name.length>40 || base.description.length>140)throw new Error('모임 이름은 1–40자, 소개는 140자 이내로 입력해 주세요.');

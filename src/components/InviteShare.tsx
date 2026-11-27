@@ -7,6 +7,7 @@ import { errorMessage, formatDate } from '../lib/utils';
 import { kakaoShareConfigured, prepareKakaoShare, shareWithKakao } from '../lib/kakao-share';
 import { Button, Modal, useToast } from './ui';
 import './invite-share.css';
+import { isNativeApp, shareOrigin } from '../native/platform';
 export function InviteShare({ event, poll, onClose }: {
     event?: MoimEvent;
     poll?: Poll;
@@ -21,7 +22,7 @@ export function InviteShare({ event, poll, onClose }: {
     const [kakaoFailed, setKakaoFailed] = useState(false);
     const input = useRef<HTMLInputElement>(null);
     const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-    const url = new URL(poll ? `/polls?poll=${encodeURIComponent(poll.id)}` : event ? `/calendar?event=${encodeURIComponent(event.id)}` : '/', window.location.origin).href;
+    const url = new URL(poll ? `/polls?poll=${encodeURIComponent(poll.id)}` : event ? `/calendar?event=${encodeURIComponent(event.id)}` : '/', shareOrigin()).href;
     const title = poll ? `${settings.name} · ${poll.title}` : event ? `${settings.name} · ${event.title}` : settings.name;
     const dates = poll ? [...new Set(poll.slots.map(slot => slot.date))].sort() : [];
     const dateRange = dates.length ? `${formatDate(dates[0])}${dates.length > 1 ? `–${formatDate(dates.at(-1)!)}` : ''}` : '';
@@ -38,7 +39,8 @@ export function InviteShare({ event, poll, onClose }: {
     const copy = async () => {
         let success = false;
         try {
-            if (navigator.clipboard?.writeText) {
+            if(isNativeApp){const {Clipboard}=await import('@capacitor/clipboard');await Clipboard.write({string:url});success=true;}
+            else if (navigator.clipboard?.writeText) {
                 await navigator.clipboard.writeText(url);
                 success = true;
             }
@@ -76,6 +78,7 @@ export function InviteShare({ event, poll, onClose }: {
         if (busy)
             return;
         const data = { title, text, url };
+        if(isNativeApp){setBusy('native');try{const {Share}=await import('@capacitor/share');await Share.share(data);}catch(error){if(!(error instanceof Error)||!/(cancel|dismiss)/i.test(error.message))toast(errorMessage(error),'error');}finally{setBusy(null);}return;}
         if (!navigator.share || (navigator.canShare && !navigator.canShare(data))) {
             await copy();
             return;

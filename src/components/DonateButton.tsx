@@ -3,6 +3,7 @@ import { Heart, X } from 'lucide-react';
 import { useI18n } from '../lib/preferences';
 import { Button, Modal, useToast } from './ui';
 import './donate-button.css';
+import { isNativeApp } from '../native/platform';
 
 const account = '3333063670931';
 
@@ -18,7 +19,8 @@ export function DonateButton() {
     copying.current = true;
     let copied = false;
     try {
-      if (navigator.clipboard?.writeText) {
+      if(isNativeApp){const {Clipboard}=await import('@capacitor/clipboard');await Clipboard.write({string:account});copied=true;}
+      else if (navigator.clipboard?.writeText) {
         await navigator.clipboard.writeText(account);
         copied = true;
       }

@@ -7,6 +7,7 @@ import { useI18n } from '../lib/preferences';
 import { errorMessage } from '../lib/utils';
 import { useToast } from './ui';
 import './post-attachments.css';
+import { saveFile } from '../native/files';
 
 export function attachmentSize(size: number) {
   if (size < 1024) return `${size} B`;
@@ -31,12 +32,7 @@ export function PostAttachments({ post }: { post: Post }) {
     try {
       const content = await app.getPostAttachment(post.id, id);
       if (current !== generation.current) return;
-      const url = URL.createObjectURL(new Blob([content], { type: 'application/octet-stream' }));
-      const anchor = document.createElement('a');
-      anchor.href = url;
-      anchor.download = name;
-      document.body.append(anchor); anchor.click(); anchor.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 30000);
+      await saveFile(new Blob([content], { type: 'application/octet-stream' }), name);
     } catch (error) {
       if (current === generation.current) toast(errorMessage(error), 'error');
     } finally {

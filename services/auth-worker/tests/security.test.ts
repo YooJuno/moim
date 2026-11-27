@@ -131,3 +131,33 @@ it('releases a definite unauthenticated calendar failure so reconnect and retry 
 
 it('uses the Naver OAuth callback and returns a separate Firebase principal',async()=>{const challenge=await sha256(verifier);const start=await app.fetch(req(`/oauth/naver/start?challenge=${challenge}&returnOrigin=${encodeURIComponent(origin)}`));const location=new URL(start.headers.get('Location')!);expect(location.origin).toBe('https://nid.naver.com');const callback=await app.fetch(req(`/oauth/naver/callback?state=${location.searchParams.get('state')}&code=naver-code`));const value=new URL(callback.headers.get('Location')!).searchParams.get('code');const result=await app.fetch(post('/oauth/exchange',{code:value,verifier}));const payload=await result.json() as any;expect(payload.provider).toBe('naver');expect(payload.uid).toMatch(/^oauth_naver_/);expect((await store.get(`members/${payload.uid}`))!.data.status).toBe('pending');});
 it('signs a Firebase custom JWT with RS256, the expected audience and one-hour lifetime',async()=>{const pair=await crypto.subtle.generateKey({name:'RSASSA-PKCS1-v1_5',modulusLength:2048,publicExponent:new Uint8Array([1,0,1]),hash:'SHA-256'},true,['sign','verify']);let binary='';for(const value of new Uint8Array(await crypto.subtle.exportKey('pkcs8',pair.privateKey)))binary+=String.fromCharCode(value);const pem=`-----BEGIN PRIVATE KEY-----\n${btoa(binary)}\n-----END PRIVATE KEY-----`;const jwt=await customToken({...env,FIREBASE_PRIVATE_KEY:pem},'custom-user');const [head,payload,signature]=jwt.split('.');const claims=JSON.parse(atob(payload.replace(/-/g,'+').replace(/_/g,'/')));expect(claims.uid).toBe('custom-user');expect(claims.aud).toBe('https://identitytoolkit.googleapis.com/google.identity.identitytoolkit.v1.IdentityToolkit');expect(claims.exp-claims.iat).toBe(3600);expect(await crypto.subtle.verify('RSASSA-PKCS1-v1_5',pair.publicKey,Uint8Array.from(atob(signature.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0)),bytes(`${head}.${payload}`))).toBe(true);});
+
+describe('native iOS OAuth boundaries',()=>{
+ const native='capacitor://localhost';
+ const nativePost=(path:string,value:unknown,token?:string)=>req(path,{method:'POST',headers:{Origin:native,'Content-Type':'application/json',...(token?{Authorization:`Bearer ${token}`}:{})},body:JSON.stringify(value)});
+ it('requires explicit native-origin permission and rejects alternative custom schemes or paths',async()=>{
+  const challenge=await sha256(verifier);
+  expect((await app.fetch(req(`/oauth/kakao/start?challenge=${challenge}&returnOrigin=${encodeURIComponent(native)}`))).status).toBe(403);
+  app=createApp({...env,ALLOWED_ORIGINS:`${origin},${native}`},deps);
+  for(const unsafe of ['capacitor://localhost/','capacitor://evil.test','moim://localhost','null'])expect([400,403]).toContain((await app.fetch(req(`/oauth/kakao/start?challenge=${challenge}&returnOrigin=${encodeURIComponent(unsafe)}`))).status);
+  const options=await app.fetch(req('/account/providers',{method:'OPTIONS',headers:{Origin:native}}));expect(options.status).toBe(204);expect(options.headers.get('Access-Control-Allow-Origin')).toBe(native);
+ });
+ it('returns only a one-use exchange code to the fixed app callback and preserves PKCE and Origin binding',async()=>{
+  app=createApp({...env,ALLOWED_ORIGINS:`${origin},${native}`},deps);
+  const start=await app.fetch(req(`/oauth/kakao/start?challenge=${await sha256(verifier)}&returnOrigin=${encodeURIComponent(native)}`));expect(start.status).toBe(302);
+  const state=new URL(start.headers.get('Location')!).searchParams.get('state')!;const result=await callback(state);expect(result.url.protocol).toBe('moim:');expect(result.url.hostname).toBe('auth');expect(result.url.pathname).toBe('/callback');expect(result.url.searchParams.has('firebaseCustomToken')).toBe(false);expect(result.url.searchParams.has('access_token')).toBe(false);
+  const value=result.url.searchParams.get('code')!;
+  expect((await app.fetch(post('/oauth/exchange',{code:value,verifier}))).status).toBe(403);
+  const wrongProof=await app.fetch(nativePost('/oauth/exchange',{code:value,verifier:'x'.repeat(43)}));expect(wrongProof.status).toBe(400);
+  const response=await app.fetch(nativePost('/oauth/exchange',{code:value,verifier}));expect(response.status).toBe(200);expect(response.headers.get('Access-Control-Allow-Origin')).toBe(native);
+  expect(await response.json()).toMatchObject({provider:'kakao',intent:'signin'});const reused=await app.fetch(nativePost('/oauth/exchange',{code:value,verifier}));expect(reused.status).toBe(400);expect(await reused.json()).toEqual({error:'expired_exchange'});
+ });
+ it('links the native provider only after checking the original Firebase account',async()=>{
+  app=createApp({...env,ALLOWED_ORIGINS:`${origin},${native}`},deps);
+  const start=await app.fetch(nativePost('/oauth/kakao/link/start',{challenge:await sha256(verifier),returnOrigin:native},'valid'));expect(start.status).toBe(200);const data=await start.json() as {authorizationUrl:string};
+  const state=new URL(data.authorizationUrl).searchParams.get('state')!;const value=(await callback(state)).url.searchParams.get('code')!;
+  expect((await app.fetch(nativePost('/oauth/exchange',{code:value,verifier},'other'))).status).toBe(403);
+  const response=await app.fetch(nativePost('/oauth/exchange',{code:value,verifier},'valid'));expect(await response.json()).toEqual({uid:'google-user',provider:'kakao',intent:'link',linked:true});
+  expect((await store.get('members/google-user'))?.data.name).toBe('기존 이름');
+ });
+});

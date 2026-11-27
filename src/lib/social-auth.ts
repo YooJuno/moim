@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
-import { GoogleAuthProvider, linkWithPopup, signInWithCustomToken, signOut } from 'firebase/auth';
+import { GoogleAuthProvider, linkWithCredential, linkWithPopup, signInWithCustomToken, signOut } from 'firebase/auth';
 import { auth } from './firebase';
 import { getAuthAPIURL } from './api-url';
 import { reportError } from './telemetry';
 import { getServiceConfig } from './service-config';
 import { withAuthenticatedRequest } from './authenticated-request';
 import { sharedDestination, validSharedDestination } from './share-target';
+import { clientOrigin, isNativeApp, openNativeBrowser } from '../native/platform';
 export { getAuthAPIURL } from './api-url';
 
 export type SocialProvider='kakao'|'naver';
@@ -43,7 +44,7 @@ export function useAuthProviderConfig(){
 
 function base64url(bytes:Uint8Array){let binary='';for(const byte of bytes)binary+=String.fromCharCode(byte);return btoa(binary).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'');}
 export async function createSocialProof(){if(!globalThis.crypto?.getRandomValues||!globalThis.crypto?.subtle)throw new Error('이 브라우저에서 로그인을 시작하지 못했어요. 다른 브라우저로 다시 시도해 주세요.');const bytes=new Uint8Array(32);crypto.getRandomValues(bytes);const verifier=base64url(bytes);const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(verifier));return {verifier,challenge:base64url(new Uint8Array(digest))};}
-function removeAttempt(verifier?:string){try{if(!verifier){window.sessionStorage.removeItem(SOCIAL_ATTEMPT_KEY);return;}const stored=window.sessionStorage.getItem(SOCIAL_ATTEMPT_KEY);if(stored&&JSON.parse(stored).verifier===verifier)window.sessionStorage.removeItem(SOCIAL_ATTEMPT_KEY);}catch{/* No session state remains usable after an invalid attempt. */}}
+function removeAttempt(verifier?:string){try{const stored=window.sessionStorage.getItem(SOCIAL_ATTEMPT_KEY);if(!verifier||(stored&&JSON.parse(stored).verifier===verifier)){window.sessionStorage.removeItem(SOCIAL_ATTEMPT_KEY);if(isNativeApp)void import('../native/auth-state').then(module=>module.clearNativeAttempt(verifier)).catch(()=>{});}}catch{/* No session state remains usable after an invalid attempt. */}}
 function authorizationURL(value:unknown,provider:SocialProvider){if(typeof value!=='string')throw new Error('로그인 주소를 확인하지 못했어요.');const url=new URL(value);const host=provider==='kakao'?'kauth.kakao.com':'nid.naver.com';if(url.protocol!=='https:'||url.hostname!==host||url.username||url.password||url.port)throw new Error('로그인 주소를 확인하지 못했어요.');return url.href;}
 
 export async function startSocialAuth(provider:SocialProvider,intent:SocialIntent='signin',options:{calendar?:boolean;eventId?:string;automatic?:boolean}={}):Promise<void>{
@@ -54,13 +55,14 @@ export async function startSocialAuth(provider:SocialProvider,intent:SocialInten
   if(options.calendar&&!config.calendar.kakao)throw new Error('지금은 카카오 캘린더를 사용할 수 없어요.');
   if(intent==='link')await auth.authStateReady();const user=auth.currentUser;if(intent==='link'&&!user)throw new Error('먼저 기존 계정으로 로그인해 주세요.');
   const returnTo=intent==='signin'?sharedDestination(window.location.pathname,window.location.search):undefined;
-  const proof=await createSocialProof();const attempt:Attempt={version:1,provider,intent,verifier:proof.verifier,createdAt:Date.now(),origin:window.location.origin,apiURL,...(returnTo?{returnTo}:{}),...(intent==='link'&&user?{uid:user.uid}:{}),...(options.calendar&&options.eventId?{calendarEventId:options.eventId}:{}),...(options.automatic?{automatic:true}:{})};
+  const proof=await createSocialProof();const attempt:Attempt={version:1,provider,intent,verifier:proof.verifier,createdAt:Date.now(),origin:clientOrigin(),apiURL,...(returnTo?{returnTo}:{}),...(intent==='link'&&user?{uid:user.uid}:{}),...(options.calendar&&options.eventId?{calendarEventId:options.eventId}:{}),...(options.automatic?{automatic:true}:{})};
   try{window.sessionStorage.setItem(SOCIAL_ATTEMPT_KEY,JSON.stringify(attempt));}catch{throw new Error('이 브라우저에서 로그인 요청을 저장하지 못했어요. 브라우저 설정을 확인해 주세요.');}
   try{
-    if(intent==='signin'){const url=new URL(`oauth/${provider}/start`,apiURL);url.searchParams.set('challenge',proof.challenge);url.searchParams.set('returnOrigin',attempt.origin);url.searchParams.set('intent','signin');window.location.assign(url.href);return;}
+    if(isNativeApp)await (await import('../native/auth-state')).persistNativeAttempt(JSON.stringify(attempt));
+    if(intent==='signin'){const url=new URL(`oauth/${provider}/start`,apiURL);url.searchParams.set('challenge',proof.challenge);url.searchParams.set('returnOrigin',attempt.origin);url.searchParams.set('intent','signin');if(isNativeApp)await openNativeBrowser(url.href);else window.location.assign(url.href);return;}
     if(auth.currentUser?.uid!==user!.uid)throw new Error('로그인 계정이 변경됐어요. 다시 연결해 주세요.');
     const token=await user!.getIdToken();const response=await requestJSON(`/oauth/${provider}/link/start`,{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${token}`},body:JSON.stringify({challenge:proof.challenge,returnOrigin:attempt.origin,...(options.calendar?{calendar:true}:{}),...(options.automatic?{automatic:true,...(options.eventId?{eventId:options.eventId}:{})}:{})})},apiURL);
-    if(!object(response))throw new Error('로그인 주소를 확인하지 못했어요.');window.location.assign(authorizationURL(response.authorizationUrl,provider));
+    if(!object(response))throw new Error('로그인 주소를 확인하지 못했어요.');const destination=authorizationURL(response.authorizationUrl,provider);if(isNativeApp)await openNativeBrowser(destination);else window.location.assign(destination);
   }catch(error){removeAttempt(proof.verifier);throw error;}
 }
 
@@ -69,7 +71,7 @@ function takeAttempt(params:URLSearchParams):Attempt{
   if(!raw)throw Object.assign(new Error('이 브라우저에서 시작한 로그인 요청이 없어요. 다시 시작해 주세요.'),{code:'auth/missing-initial-state'});
   let attempt:unknown;try{attempt=JSON.parse(raw);}catch{throw new Error('로그인 요청을 확인하지 못했어요. 다시 시작해 주세요.');}
   const provider=params.get('provider'),intent=params.get('intent');
-  if(!object(attempt)||attempt.version!==1||!isProvider(attempt.provider)||!isIntent(attempt.intent)||typeof attempt.verifier!=='string'||!/^[A-Za-z0-9_-]{43,128}$/.test(attempt.verifier)||typeof attempt.createdAt!=='number'||attempt.origin!==window.location.origin||attempt.apiURL!==getAuthAPIURL()||(attempt.returnTo!==undefined&&(attempt.intent!=='signin'||!validSharedDestination(attempt.returnTo)))||provider!==attempt.provider||intent!==attempt.intent||params.getAll('provider').length!==1||params.getAll('intent').length!==1||(attempt.intent==='link'&&!validUID(attempt.uid))||(attempt.automatic!==undefined&&(attempt.automatic!==true||attempt.provider!=='kakao'||attempt.intent!=='link'))||(attempt.calendarEventId!==undefined&&(attempt.provider!=='kakao'||attempt.intent!=='link'||typeof attempt.calendarEventId!=='string'||!/^[A-Za-z0-9:_-]{1,128}$/.test(attempt.calendarEventId))))throw new Error('로그인 요청이 일치하지 않아요. 다시 시작해 주세요.');
+  if(!object(attempt)||attempt.version!==1||!isProvider(attempt.provider)||!isIntent(attempt.intent)||typeof attempt.verifier!=='string'||!/^[A-Za-z0-9_-]{43,128}$/.test(attempt.verifier)||typeof attempt.createdAt!=='number'||attempt.origin!==clientOrigin()||attempt.apiURL!==getAuthAPIURL()||(attempt.returnTo!==undefined&&(attempt.intent!=='signin'||!validSharedDestination(attempt.returnTo)))||provider!==attempt.provider||intent!==attempt.intent||params.getAll('provider').length!==1||params.getAll('intent').length!==1||(attempt.intent==='link'&&!validUID(attempt.uid))||(attempt.automatic!==undefined&&(attempt.automatic!==true||attempt.provider!=='kakao'||attempt.intent!=='link'))||(attempt.calendarEventId!==undefined&&(attempt.provider!=='kakao'||attempt.intent!=='link'||typeof attempt.calendarEventId!=='string'||!/^[A-Za-z0-9:_-]{1,128}$/.test(attempt.calendarEventId))))throw new Error('로그인 요청이 일치하지 않아요. 다시 시작해 주세요.');
   if(Date.now()-attempt.createdAt>ATTEMPT_MAX_AGE||attempt.createdAt>Date.now()+60000)throw new Error('로그인 요청이 만료됐어요. 다시 시작해 주세요.');
   return attempt as unknown as Attempt;
 }
@@ -93,7 +95,7 @@ export async function getAccountProviders():Promise<AccountProviders>{
 }
 export async function linkGoogleAccount(expectedUID:string):Promise<void>{
   if(!auth)throw new Error('먼저 기존 계정으로 로그인해 주세요.');await auth.authStateReady();const user=auth.currentUser;if(!user||user.uid!==expectedUID)throw new Error('먼저 기존 계정으로 로그인해 주세요.');const provider=new GoogleAuthProvider();provider.setCustomParameters({prompt:'select_account'});
-  try{const result=await linkWithPopup(user,provider);if(result.user.uid!==expectedUID||auth.currentUser?.uid!==expectedUID)throw new Error('연결할 계정이 일치하지 않아요.');}
+  try{let result;if(isNativeApp){const tokens=await (await import('../native/google')).nativeGoogleTokens();if(auth.currentUser?.uid!==expectedUID)throw new Error('연결할 계정이 일치하지 않아요.');result=await linkWithCredential(user,GoogleAuthProvider.credential(tokens.idToken,tokens.accessToken));}else result=await linkWithPopup(user,provider);if(result.user.uid!==expectedUID||auth.currentUser?.uid!==expectedUID)throw new Error('연결할 계정이 일치하지 않아요.');}
   catch(error){const code=object(error)?error.code:undefined;if(code==='auth/credential-already-in-use'||code==='auth/email-already-in-use'||code==='auth/account-exists-with-different-credential')throw new Error('이미 다른 계정에 연결된 Google 계정이에요. 기존 계정으로 로그인해 주세요.');if(code==='auth/requires-recent-login')throw new Error('다시 로그인한 뒤 Google 계정을 연결해 주세요.');if(code==='auth/popup-closed-by-user')throw new Error('연결 창이 닫혔어요. 다시 시도해 주세요.');throw error;}
 }
 

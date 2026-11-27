@@ -4,8 +4,15 @@ import './styles.css';
 import './themes.css';
 import './layout.css';
 import './components/app-error-boundary.css';
+import './native/native.css';
+import { isNativeApp } from './native/platform';
 installErrorReporting();
-void import('./bootstrap').then(({ mountApp }) => mountApp()).catch(error => {
+const prepare = isNativeApp ? (async()=>{
+  document.documentElement.dataset.native = 'ios';
+  const {restoreNativeAttempt}=await import('./native/auth-state');await restoreNativeAttempt();
+  void import('./native/files').then(module=>module.clearExpiredSharedFiles()).catch(()=>{});
+})() : Promise.resolve();
+void prepare.catch(()=>{}).then(()=>import('./bootstrap')).then(({ mountApp }) => mountApp()).catch(error => {
   reportError(error, { kind: 'runtime', context: 'render' });
   const container = document.createElement('main');
   container.className = 'app-recovery';

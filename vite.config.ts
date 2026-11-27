@@ -15,7 +15,7 @@ export default defineConfig(({ command, mode }) => {
       this.emitFile({ type: 'asset', fileName: 'version.json', source: JSON.stringify({ release }) });
     },
     closeBundle() {
-      if (mode === 'demo' || !existsSync('dist/assets')) return;
+      if (mode === 'demo' || mode.startsWith('ios') || !existsSync('dist/assets')) return;
       const archiveRoot = '.debug/sourcemaps';
       const target = join(archiveRoot, release); mkdirSync(target, { recursive: true });
       for (const file of readdirSync('dist/assets').filter(file => file.endsWith('.js.map'))) copyFileSync(join('dist/assets', file), join(target, file));
@@ -26,5 +26,5 @@ export default defineConfig(({ command, mode }) => {
       // yesterday's source maps after just ten builds.
       for (const [index, old] of builds.entries()) if (index >= 100 || Date.now() - statSync(join(archiveRoot, old)).mtimeMs > 7 * 86400000) rmSync(join(archiveRoot, old), { recursive: true });
     },
-  }], define: { __APP_RELEASE__: JSON.stringify(release) }, build: { sourcemap: 'hidden' } };
+  }], define: { __APP_RELEASE__: JSON.stringify(release) }, build: { sourcemap: mode.startsWith('ios') ? false : 'hidden' } };
 });

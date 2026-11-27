@@ -10,6 +10,7 @@ import type { LedgerEntry, Receipt } from '../lib/types';
 import { errorMessage, formatDate, memberName, today, uid } from '../lib/utils';
 import { Badge, Button, EmptyState, Field, IconButton, Modal, PageHeader, useToast } from '../components/ui';
 import { useDraftClose } from '../components/useDraftClose';
+import { saveFile } from '../native/files';
 import './community.css';
 import './ledger-notes.css';
 const ledgerCategories = ['회비', '식비', '대관', '준비물', '기타'];
@@ -42,10 +43,10 @@ export function Ledger() {
         }).sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt));
     }, [monthly, type, search, app.members]);
     function moveMonth(step: number) { const date = new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 1 + step, 1); setMonth(`${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`); setAllMonths(false); }
-    function download() { if (!entries.length) {
+    async function download() { if (!entries.length) {
         toast('내보낼 내역이 없어요.', 'error');
         return;
-    } const rows = [['날짜', '구분', '분류', '내용', '비고', '금액(원)', '관련 멤버'].map(label=>t(label)), ...entries.map(item => [item.date, item.type === 'income' ? t('수입') : t('지출'), ledgerCategories.includes(item.category) ? t(item.category) : item.category, item.description, item.memo ?? '', item.amount, item.memberId ? memberName(app.members, item.memberId) : ''])]; const blob = new Blob(['\ufeff' + rows.map(row => row.map(csvCell).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8;' }); const url = URL.createObjectURL(blob); const link = document.createElement('a'); link.href = url; link.download = t("모임_회계장부_{0}.csv", {"0":allMonths ? t("전체") : month}); link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); }
+    } const rows = [['날짜', '구분', '분류', '내용', '비고', '금액(원)', '관련 멤버'].map(label=>t(label)), ...entries.map(item => [item.date, item.type === 'income' ? t('수입') : t('지출'), ledgerCategories.includes(item.category) ? t(item.category) : item.category, item.description, item.memo ?? '', item.amount, item.memberId ? memberName(app.members, item.memberId) : ''])]; const blob = new Blob(['\ufeff' + rows.map(row => row.map(csvCell).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8;' }); try { await saveFile(blob, t("모임_회계장부_{0}.csv", {"0":allMonths ? t("전체") : month})); } catch(error) { toast(errorMessage(error), 'error'); } }
     return <div className="page ledger-page"><PageHeader title={t("회계 장부")} action={<div className="ledger-header-actions"><Button iconOnly variant="secondary" icon={Download} onClick={download}>{t("내보내기")}</Button>{canManage && <Button iconOnly className="ledger-import-trigger" variant="secondary" icon={Upload} onClick={() => setImportOpen(true)}>{t("엑셀 가져오기")}</Button>}{canManage && <Button iconOnly icon={Plus} onClick={() => setEditor('new')}>{t("내역 추가")}</Button>}</div>}/>
     <GroupBankAccount/>
     <div className="ledger-summary-grid"><div className="card ledger-summary ledger-balance"><div><span className="ledger-summary-icon"><Wallet size={22}/></span><span>{t("현재 잔액")}</span></div><strong>{money(balance)}<small>{t("원")}</small></strong><span>{t("전체 수입 \u2212 전체 지출")}</span></div><div className="card ledger-summary"><div><span className="ledger-summary-icon income"><ArrowDownLeft size={21}/></span><span>{allMonths ? t("전체 수입") : t("선택 기간 수입")}</span></div><strong className="ledger-income">{money(income)}<small>{t("원")}</small></strong><span>{allMonths ? t("전체 기간") : monthLabel(month)}</span></div><div className="card ledger-summary"><div><span className="ledger-summary-icon expense"><ArrowUpRight size={21}/></span><span>{allMonths ? t("전체 지출") : t("선택 기간 지출")}</span></div><strong className="ledger-expense">{money(expense)}<small>{t("원")}</small></strong><span>{allMonths ? t("전체 기간") : monthLabel(month)}</span></div></div>

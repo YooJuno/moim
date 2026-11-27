@@ -219,3 +219,7 @@ Google 인증 세션만 남은 중단된 가입도 다시 접속하면 회원 �
 ## 일정 문자 알림
 
 Cloudflare Free Worker와 SOLAPI 연결을 마쳤습니다. 모임 설정에서 문자 사용을 켜면 관리자만 일정 상세의 미리보기로 대상·문구·예상 비용을 확인하고 유료 발송할 수 있습니다. 자동 발송까지 켜면 일정 투표 확정 직후 대상에게 접수합니다. 기본값은 꺼짐이며 실제 문자는 개발 도구로 발송하지 않았습니다. 설정과 결과 확인은 [SMS_SETUP.md](docs/SMS_SETUP.md)를 참고하세요.
+
+## iOS 앱
+
+기존 기능과 Firebase 데이터를 공유하는 iPhone·iPad용 개발 프로젝트를 `ios/App/App.xcodeproj`에 준비했습니다. 샘플 실행은 `npm run ios:demo && npm run ios:open`, 실제 연결은 `npm run ios:configure` 후 `npm run ios:sync`를 사용합니다. Xcode 설치와 Firebase iOS 앱 설정, 배포 전 확인 범위는 [iOS 앱 실행 안내](docs/IOS_APP.md)에 정리했습니다.

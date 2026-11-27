@@ -1,6 +1,7 @@
-import { GoogleAuthProvider, onAuthStateChanged, reauthenticateWithPopup } from 'firebase/auth';
+import { GoogleAuthProvider, onAuthStateChanged, reauthenticateWithCredential, reauthenticateWithPopup } from 'firebase/auth';
 import { auth, isDemo } from './firebase';
 import type { CalendarLink, MoimEvent } from './types';
+import { isNativeApp } from '../native/platform';
 
 const API='https://www.googleapis.com/calendar/v3/calendars/primary/events';
 const SCOPE='https://www.googleapis.com/auth/calendar.events.owned';
@@ -10,6 +11,14 @@ export const hasGoogleCalendarAccess=()=>Boolean(auth?.currentUser&&access?.owne
 export async function connectGoogleCalendar():Promise<void>{
   if(isDemo)throw new Error('데모에서는 초대를 보내지 않아요.');
   if(!auth?.currentUser)throw new Error('먼저 로그인해 주세요.');
+  if(isNativeApp){
+    const user=auth.currentUser;
+    const {nativeGoogleTokens}=await import('../native/google');const tokens=await nativeGoogleTokens([SCOPE]);
+    if(auth.currentUser?.uid!==user.uid)throw new Error('로그인 계정이 변경됐어요. 다시 시도해 주세요.');
+    const result=await reauthenticateWithCredential(user,GoogleAuthProvider.credential(tokens.idToken,tokens.accessToken));
+    if(!tokens.accessToken||auth.currentUser?.uid!==user.uid||result.user.uid!==user.uid)throw new Error('캘린더 연결을 완료하지 못했어요. 다시 연결해 주세요.');
+    access={token:tokens.accessToken,ownerId:user.uid,expiresAt:Date.now()+50*60*1000};return;
+  }
   const provider=new GoogleAuthProvider();provider.addScope(SCOPE);provider.setCustomParameters({prompt:'consent',login_hint:auth.currentUser.email||''});
   const result=await reauthenticateWithPopup(auth.currentUser,provider);
   const token=GoogleAuthProvider.credentialFromResult(result)?.accessToken;

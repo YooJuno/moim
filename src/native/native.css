@@ -1,0 +1,18 @@
+:root[data-native="ios"] { --native-top: env(safe-area-inset-top, 0px); --native-bottom: env(safe-area-inset-bottom, 0px); }
+[data-native="ios"] body { overscroll-behavior-y: none; }
+[data-native="ios"] .app-shell .topbar { height: calc(60px + var(--native-top)); padding-top: var(--native-top); }
+[data-native="ios"] .sidebar { padding-top: calc(28px + var(--native-top)); padding-bottom: max(20px, var(--native-bottom)); }
+[data-native="ios"] .login-top { padding-top: calc(24px + var(--native-top)); }
+[data-native="ios"] .app-loading, [data-native="ios"] .auth-callback { padding-top: var(--native-top); padding-bottom: var(--native-bottom); }
+[data-native="ios"] .modal-overlay { padding-top: max(12px, var(--native-top)); padding-bottom: max(12px, var(--native-bottom)); }
+.native-license-link { border: 0; padding: 0; background: none; color: inherit; font: inherit; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.native-license-notices { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.7 ui-monospace, monospace; }
+@media (max-width: 760px) {
+  [data-native="ios"] .app-shell .topbar { height: calc(52px + var(--native-top)); }
+  [data-native="ios"] .mobile-nav { padding-bottom: max(8px, var(--native-bottom)); }
+  [data-native="ios"] .main-shell { padding-bottom: calc(72px + var(--native-bottom)); }
+  [data-native="ios"] .mobile-more { bottom: calc(72px + var(--native-bottom)); }
+  [data-native="ios"] .modal input, [data-native="ios"] .modal textarea, [data-native="ios"] .modal select { font-size: max(16px, 1em); }
+  [data-native="ios"][data-keyboard="open"] .mobile-nav { display: none; }
+  [data-native="ios"][data-keyboard="open"] .main-shell { padding-bottom: 0; }
+}
