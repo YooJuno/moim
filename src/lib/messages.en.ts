@@ -235,7 +235,7 @@ export const messagesEn: Record<string, string> = {
   '멤버 이름 검색': 'Search member names',
   '멤버 정보를 저장했어요.': 'Member details saved.',
   '멤버 추가': 'Add member',
-  '멤버, 회칙, 회계 장부는 여기에서 열어요.{0}': 'Open members, group rules and the ledger here.{0}',
+  '멤버와 회계 장부는 여기에서 열어요.{0}': 'Open members and the ledger here.{0}',
   '멤버를 명단에 추가했어요.': 'Member added to the roster.',
   '멤버에게 전할 내용이 있나요?': 'Anything to share with the group?',
   '멤버와 직책을 확인해요.': 'View members and their positions.',

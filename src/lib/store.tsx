@@ -27,6 +27,7 @@ import { isPollOpen } from './poll-list';
 import { isNativeApp } from '../native/platform';
 import { availablePollMemberIds } from '../../shared/poll-attendance';
 import { activateOpenMember } from './open-membership';
+import { BYLAWS_NOTICE_BODY_LIMIT, BYLAWS_NOTICE_ID, createBylawsNotice } from './bylaws-notice';
 
 function queueCalendarSync(batch: {set:(reference:DocumentReference<DocumentData>,data:DocumentData)=>unknown}, eventId: string, memberId: string) {
   const id=`${eventId}_${memberId}`;
@@ -34,10 +35,19 @@ function queueCalendarSync(batch: {set:(reference:DocumentReference<DocumentData
 }
 
 const DEMO_KEY = 'moim-demo-v1';
-const emptyData = (): AppData => ({settings:{name:'우리 모임',description:'',smsEnabled:false,smsAutoOnConfirm:false},bylaws:{content:'',updatedAt:'',editorId:''},places:[],ledger:[],ballots:[],ballotResponses:[],mvpVotes:[],members:[],profiles:[],posts:[],comments:[],polls:[],votes:[],events:[],rsvps:[]});
+const emptyData = (): AppData => ({settings:{name:'우리 모임',description:'',smsEnabled:false,smsAutoOnConfirm:false},places:[],ledger:[],ballots:[],ballotResponses:[],mvpVotes:[],members:[],profiles:[],posts:[],comments:[],polls:[],votes:[],events:[],rsvps:[]});
 function initialData(): AppData {
   if (!isDemo) return emptyData();
-  try { const raw = localStorage.getItem(DEMO_KEY); if(raw) { const data = JSON.parse(raw) as AppData; if(data.settings && data.bylaws && Array.isArray(data.ledger) && Array.isArray(data.members) && Array.isArray(data.polls)) return {...data,places:data.places ?? [],ballots:data.ballots ?? [],ballotResponses:data.ballotResponses ?? [],mvpVotes:data.mvpVotes ?? []}; } } catch { /* An invalid saved demo is replaced with the sample. */ }
+  try {
+    const raw = localStorage.getItem(DEMO_KEY);
+    if (raw) {
+      const {bylaws, ...data} = JSON.parse(raw) as AppData & {bylaws?: Parameters<typeof createBylawsNotice>[0]};
+      if (data.settings && Array.isArray(data.posts) && Array.isArray(data.ledger) && Array.isArray(data.members) && Array.isArray(data.polls)) {
+        const notice = bylaws && !data.posts.some(post => post.id === BYLAWS_NOTICE_ID) ? createBylawsNotice(bylaws, DEMO_USER_ID) : undefined;
+        return {...data,posts:notice ? [notice,...data.posts] : data.posts,places:data.places ?? [],ballots:data.ballots ?? [],ballotResponses:data.ballotResponses ?? [],mvpVotes:data.mvpVotes ?? []};
+      }
+    }
+  } catch { /* An invalid saved demo is replaced with the sample. */ }
   return createDemoData();
 }
 function replace<T extends {id: string}>(items: T[], item: T): T[] { return items.some(i=>i.id===item.id) ? items.map(i=>i.id===item.id ? item : i) : [...items,item]; }
@@ -55,7 +65,6 @@ export function AppProvider({children}: {children: ReactNode}) {
   const [authUid,setAuthUid] = useState<string | null>(null);
   const [authRetry,setAuthRetry] = useState(0);
   const [settingsOwner,setSettingsOwner] = useState<string|null>(null);
-  const [bylawsOwner,setBylawsOwner] = useState<string|null>(null);
   const [self,setSelf] = useState<Member | null>(null);
   const [demoSignedIn,setDemoSignedIn] = useState(true);
   const [imageUrls,setImageUrls] = useState<Record<string,string>>({});
@@ -67,7 +76,6 @@ export function AppProvider({children}: {children: ReactNode}) {
   const canParticipate=user?.status==='active';
   const isAdmin = user?.status === 'active' && user.role === 'leader';
   const settingsReady = isDemo || (!!authUid && settingsOwner===authUid && !!self && ['active','pending'].includes(self.status));
-  const bylawsReady = isDemo || (!!authUid && bylawsOwner===authUid && !!self && ['active','pending'].includes(self.status));
   const canCreatePoll = user?.status === 'active' && (isAdmin || user.canCreatePoll);
   const fileSession = useRef('');
   fileSession.current = `${isDemo ? demoSignedIn : authUid}:${user?.id ?? ''}:${user?.status ?? ''}`;
@@ -108,7 +116,7 @@ export function AppProvider({children}: {children: ReactNode}) {
     if(isDemo || !auth || !db) return;
     let previousUid:string|null=null;
     return observeAuthSession(auth,db,state=>{
-      if(state.uid!==previousUid){setData(emptyData());setSettingsOwner(null);setBylawsOwner(null);previousUid=state.uid;}
+      if(state.uid!==previousUid){setData(emptyData());setSettingsOwner(null);previousUid=state.uid;}
       setAuthUid(state.uid);setSelf(state.member);setLoading(state.loading);
       setError(state.error ? errorMessage(state.error):null);
     });
@@ -126,7 +134,7 @@ export function AppProvider({children}: {children: ReactNode}) {
     const database=db;
     let listening=true;
     const unsubscribers: (()=>void)[]=[];
-    const listen = (key: keyof Omit<AppData,'settings' | 'bylaws'>, target: ReturnType<typeof collection> | ReturnType<typeof query>) => {
+    const listen = (key: keyof Omit<AppData,'settings'>, target: ReturnType<typeof collection> | ReturnType<typeof query>) => {
       unsubscribers.push(onSnapshot(target,snapshot=>{
         const values=snapshot.docs.map(item=>({...(item.data() as DocumentData),id:item.id}));
         setData(previous=>({...previous,[key]:values}));
@@ -142,7 +150,6 @@ export function AppProvider({children}: {children: ReactNode}) {
       setSettingsOwner(self.id);
       if(snapshot.exists()) setData(previous=>({...previous,settings:{...snapshot.data(),smsEnabled:snapshot.data().smsEnabled===true,smsAutoOnConfirm:snapshot.data().smsAutoOnConfirm===true} as AppData['settings']}));
     },problem=>{reportError(problem,{kind:'data',context:'subscription-settings'});displayError(problem);}));
-    unsubscribers.push(onSnapshot(doc(database,'settings','bylaws'),snapshot=>{ if(!listening)return;setBylawsOwner(self.id);if(snapshot.exists()) setData(previous=>({...previous,bylaws:snapshot.data() as AppData['bylaws']})); },problem=>{reportError(problem,{kind:'data',context:'subscription-bylaws'});displayError(problem);}));
     return ()=>{listening=false;unsubscribers.forEach(unsubscribe=>unsubscribe());};
   },[self?.id,self?.status,self?.role]);
 
@@ -221,7 +228,7 @@ export function AppProvider({children}: {children: ReactNode}) {
   const value: AppContextValue = useMemo(()=>({
     ...data,
     now,votes:visibleVotes,rsvps:visibleRsvps,posts:visiblePosts,members:visibleMembers,profiles:visibleProfiles,
-    user,loading,isDemo,isAdmin,settingsReady,bylawsReady,canParticipate,canCreatePoll,error,
+    user,loading,isDemo,isAdmin,settingsReady,canParticipate,canCreatePoll,error,
     async login(forceAccountPicker=false) {
       if(isDemo) { setDemoSignedIn(true); return; }
       if(!auth) throw new Error(configurationError ?? 'Firebase 설정을 확인해 주세요.');
@@ -252,11 +259,6 @@ export function AppProvider({children}: {children: ReactNode}) {
     },
     async deletePlace(id) {
       admin();if(isDemo)applyDemo({...dataRef.current,places:dataRef.current.places.filter(place=>place.id!==id)});else await deleteDoc(doc(database(),'places',id));
-    },
-    async saveBylaws(content) {
-      const actor=admin();if(!bylawsReady)throw new Error('회칙을 불러오는 중이에요. 잠시 후 다시 시도해 주세요.'); if(content.length>50000) throw new Error('회칙은 50,000자 이내로 작성해 주세요.');
-      const bylaws={content:content.trim(),updatedAt:new Date().toISOString(),editorId:actor.id};
-      if(isDemo) applyDemo({...dataRef.current,bylaws}); else await setDoc(doc(database(),'settings','bylaws'),bylaws);
     },
     async importBankTransactions(transactions) {
       const actor=active();if(!['leader','treasurer'].includes(actor.role))throw new Error('관리자와 회계 담당만 회계를 관리할 수 있어요.');
@@ -369,7 +371,7 @@ export function AppProvider({children}: {children: ReactNode}) {
       if(old && old.updatedAt!==post.updatedAt) throw new Error('다른 변경이 있어요. 글을 다시 확인한 뒤 수정해 주세요.');
       if(old && old.authorId!==actor.id && !isAdmin) throw new Error('작성자만 글을 수정할 수 있어요.');
       if(!isAdmin && (post.category==='notice' || post.pinned!==(old?.pinned ?? false) || old?.category==='notice')) throw new Error('공지사항은 관리자만 작성할 수 있어요.');
-      if(!post.title.trim() || post.title.length>120 || post.body.length>20000 || post.images.length>8) throw new Error('제목, 본문과 사진 개수를 확인해 주세요.');
+      if(!post.title.trim() || post.title.length>120 || post.body.length>(post.id===BYLAWS_NOTICE_ID ? BYLAWS_NOTICE_BODY_LIMIT : 20000) || post.images.length>8) throw new Error('제목, 본문과 사진 개수를 확인해 주세요.');
       const retained=post.attachments ?? old?.attachments ?? [];
       validatePostAttachments(retained);validatePostFiles(newFiles,retained.length);
       const session=fileSession.current;
@@ -665,7 +667,7 @@ export function AppProvider({children}: {children: ReactNode}) {
       return urls;
     },
     resetDemo() { if(!isDemo) return; const next=createDemoData();applyDemo(next);void clearDemoAttachments().catch(()=>{});setDemoSignedIn(true);setError(null); },
-  }),[data,user,loading,isAdmin,canParticipate,canCreatePoll,error,imageUrls,self,settingsReady,bylawsReady,now,visibleVotes,visibleRsvps,visiblePosts,visibleMembers,visibleProfiles]);
+  }),[data,user,loading,isAdmin,canParticipate,canCreatePoll,error,imageUrls,self,settingsReady,now,visibleVotes,visibleRsvps,visiblePosts,visibleMembers,visibleProfiles]);
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
 }

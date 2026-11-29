@@ -14,7 +14,7 @@ for(const viewport of [{name:'desktop',width:1440,height:1000},{name:'mobile',wi
     await page.getByRole('combobox',{name:'언어',exact:true}).selectOption('en');
     await expect(page.locator('html')).toHaveAttribute('lang','en');
     await page.evaluate(()=>{const data=JSON.parse(localStorage.getItem('moim-demo-v1')!);data.settings.name='Sunday basketball';localStorage.setItem('moim-demo-v1',JSON.stringify(data));});
-    const routes:[string,string][]=[['/','Sunday basketball'],['/polls','Schedule polls'],['/calendar','Group events'],['/board','Board'],['/members','Members'],['/ledger','Ledger'],['/rules','Group rules'],['/places','Saved places'],['/settings','Group settings']];
+    const routes:[string,string][]=[['/','Sunday basketball'],['/polls','Schedule polls'],['/calendar','Group events'],['/board','Board'],['/members','Members'],['/ledger','Ledger'],['/rules','Board'],['/places','Saved places'],['/settings','Group settings']];
     for(const [url,title]of routes){await page.goto(url);await expect(page.locator('.page-header h1')).toHaveText(title);await assertEnglishChrome(page);}
     await page.goto('/board');
     await expect(page.getByRole('button',{name:'Chat',exact:true})).toBeVisible();

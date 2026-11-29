@@ -16,7 +16,6 @@ export interface Vote { id: string; pollId: string; memberId: string; slotIds: s
 export interface CalendarLink { ownerId: string; googleEventId: string; htmlLink: string; syncedAt: string; attendeeIds: string[]; signature: string }
 export interface MoimEvent { id: string; title: string; description: string; date: string; start: string; end: string; location: string; creatorId: string; createdAt: string; pollId?: string; invitedMemberIds?: string[]; calendarLink?: CalendarLink; mvpStartedAt?: Timestamp | number; mvpClosedAt?: Timestamp | number }
 export interface Rsvp { id: string; eventId: string; memberId: string; status: 'going' | 'notGoing'; updatedAt: string }
-export interface Bylaws { content: string; updatedAt: string; editorId: string }
 export interface SavedPlace { id: string; name: string; address: string; createdAt: string; updatedAt: string }
 export interface Receipt { entryId: string; fileName: string; imageURL: string; uploadedBy: string; updatedAt: string }
 export interface LedgerEntry { hasReceipt?: boolean; id: string; type: 'income' | 'expense'; category: string; amount: number; date: string; description: string; memo?: string; memberId?: string; creatorId: string; createdAt: string; updatedAt: string }
@@ -24,14 +23,13 @@ export interface BallotOption { id: string; label: string; detail?: string; menu
 export interface EventBallot { id: string; eventId: string; kind: 'venue' | 'mvp'; title: string; options: BallotOption[]; optionIds: string[]; status: 'open' | 'closed' | 'confirmed'; creatorId: string; createdAt: string; updatedAt: string; selectedOptionId?: string }
 export interface BallotResponse { id: string; ballotId: string; eventId: string; memberId: string; optionId: string; updatedAt: string }
 export interface MvpVote { id: string; eventId: string; memberId: string; candidateId: string; updatedAt: string }
-export interface AppData { places: SavedPlace[]; mvpVotes: MvpVote[]; ballots: EventBallot[]; ballotResponses: BallotResponse[]; bylaws: Bylaws; ledger: LedgerEntry[]; settings: Settings; members: Member[]; profiles: Profile[]; posts: Post[]; comments: Comment[]; polls: Poll[]; votes: Vote[]; events: MoimEvent[]; rsvps: Rsvp[] }
+export interface AppData { places: SavedPlace[]; mvpVotes: MvpVote[]; ballots: EventBallot[]; ballotResponses: BallotResponse[]; ledger: LedgerEntry[]; settings: Settings; members: Member[]; profiles: Profile[]; posts: Post[]; comments: Comment[]; polls: Poll[]; votes: Vote[]; events: MoimEvent[]; rsvps: Rsvp[] }
 export interface AppContextValue extends AppData {
   now: number;
-  user: Member | null; loading: boolean; settingsReady: boolean; bylawsReady: boolean; isDemo: boolean; isAdmin: boolean; canParticipate: boolean; canCreatePoll: boolean; error: string | null;
+  user: Member | null; loading: boolean; settingsReady: boolean; isDemo: boolean; isAdmin: boolean; canParticipate: boolean; canCreatePoll: boolean; error: string | null;
   login: (forceAccountPicker?: boolean) => Promise<void>; logout: () => Promise<void>;
   savePlace: (place: SavedPlace) => Promise<void>;
   deletePlace: (id: string) => Promise<void>;
-  saveBylaws: (content: string) => Promise<void>;
   saveLedgerEntry: (entry: LedgerEntry, editing?: boolean) => Promise<string>; deleteLedgerEntry: (id: string) => Promise<void>;
   getReceipt: (entryId: string) => Promise<Receipt | null>;
   saveReceipt: (entryId: string, file: File | null) => Promise<void>;

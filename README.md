@@ -54,9 +54,9 @@ gcloud auth application-default login
 npm run bootstrap:admin -- --project moim-juno --email 사용자@gmail.com
 ```
 
-또는 서버용 서비스 계정 자격 증명 경로를 `GOOGLE_APPLICATION_CREDENTIALS`에 설정한 뒤 스크립트를 실행합니다. 비밀키 파일은 레포 밖에 보관하세요. 스크립트는 Firebase Auth에 이미 존재하는 계정만 관리자로 등록하며, 기존 모임 이름과 회칙은 덮어쓰지 않습니다. 등록 후 새로고침하면 관리 화면이 열립니다.
+또는 서버용 서비스 계정 자격 증명 경로를 `GOOGLE_APPLICATION_CREDENTIALS`에 설정한 뒤 스크립트를 실행합니다. 비밀키 파일은 레포 밖에 보관하세요. 스크립트는 Firebase Auth에 이미 존재하는 계정만 관리자로 등록하며, 기존 모임 이름은 덮어쓰지 않습니다. 등록 후 새로고침하면 관리 화면이 열립니다.
 
-ADC 없이 Firebase Console에서 지정할 수도 있습니다. 먼저 운영 사이트에서 관리자로 사용할 Google 계정으로 로그인합니다. Authentication → Users에서 해당 UID를 확인한 뒤 Firestore의 `members/{UID}` 문서에서 `role`을 `leader`, `status`를 `active`, `canCreatePoll`을 `true`로 변경하고 새로고침하세요. 본인 소유의 관리자 계정인지 확인한 뒤 지정합니다. 초기 모임 설정은 `settings/club`, 회칙은 `settings/bylaws`에 저장됩니다.
+ADC 없이 Firebase Console에서 지정할 수도 있습니다. 먼저 운영 사이트에서 관리자로 사용할 Google 계정으로 로그인합니다. Authentication → Users에서 해당 UID를 확인한 뒤 Firestore의 `members/{UID}` 문서에서 `role`을 `leader`, `status`를 `active`, `canCreatePoll`을 `true`로 변경하고 새로고침하세요. 본인 소유의 관리자 계정인지 확인한 뒤 지정합니다. 초기 모임 설정은 `settings/club`에 저장됩니다. 회칙은 게시판의 고정 공지에서 관리합니다.
 
 이후 가입 승인, 직책·권한 설정, 투표 생성 권한 부여는 **멤버** 화면에서 처리합니다. 모임 이름과 소개는 **설정**에서 바꿉니다.
 
@@ -98,7 +98,7 @@ npm run deploy
 | 투표 참여·참석 응답 | 가능 | 가능 | 가능 |
 | 투표를 일정으로 확정·일정 관리 | 가능 | — | — |
 | MVP 투표 | 참여 등록 시 | 참여 등록 시 | 참여 등록 시 |
-| 회칙 수정 | 가능 | — | — |
+| 회칙 공지 수정 | 가능 | — | — |
 | 회계 조회 | 가능 | 가능 | 가능 |
 | 회계 입력·수정·삭제 | 가능 | 가능 | — |
 
@@ -118,7 +118,8 @@ MVP 후보는 해당 일정에 **참여해요**로 등록한 멤버입니다. �
 
 - `members/{uid}`: 이름·이메일·생일의 월·일·역할·가입 상태·투표 생성 권한
 - `profiles/{uid}`: 연락처 원본·생일 사본·언어·테마, 본인/관리자 전용
-- `settings/club`, `settings/bylaws`: 모임 설정·회칙
+- `settings/club`: 모임 설정
+- `posts/group-bylaws`: 회칙 공지
 - `posts/{id}`, `comments/{id}`: 게시물·댓글
 - `polls/{id}`, `votes/{pollId_uid}`: 후보 시간·응답
 - `events/{id}`, `rsvps/{eventId_uid}`: 확정 일정·참석 응답, 일정 종료 시각은 서울 시간 기준 `endAt`에 저장

@@ -1,5 +1,6 @@
 import type { AppData } from '../lib/types';
 import { localDate } from '../lib/utils';
+import { createBylawsNotice } from '../lib/bylaws-notice';
 
 const date = (days: number) => { const d = new Date(); d.setDate(d.getDate() + days); return localDate(d); };
 const time = (days: number, hours = 12) => { const d = new Date(); d.setDate(d.getDate() + days); d.setHours(hours, 0, 0, 0); return d.toISOString(); };
@@ -7,7 +8,6 @@ export const DEMO_USER_ID = 'demo-me';
 export function createDemoData(): AppData {
   return {
     settings: { name: '오후의 모임', description: '좋은 사람들과 채우는 우리의 주말', smsEnabled:false, smsAutoOnConfirm:false },
-    bylaws: { content: '제1조 · 모임의 이름\n우리 모임은 오후의 모임이라 부릅니다.\n\n제2조 · 함께하는 방식\n서로를 존중하고, 누구나 편안하게 의견을 나눕니다. 개인의 연락처와 사진을 동의 없이 외부에 공유하지 않습니다.\n\n제3조 · 정기 모임\n월 2회 모임을 기본으로 합니다. 일정 투표로 가능한 시간을 모으고, 관리자가 일정을 확정합니다. 참석이 어려워지면 미리 알려주세요.\n\n제4조 · 운영과 역할\n관리자는 가입 승인과 모임 운영을 맡습니다. 총무는 회비와 지출을 관리하고 정산 내역을 공유합니다. 투표 생성 권한은 관리자가 부여합니다.\n\n제5조 · 회비와 정산\n모임별 실제 발생한 비용을 참석 인원으로 나누어 정산합니다. 수입과 지출은 회계 내역에 기록하고 모든 멤버에게 공개합니다.\n\n제6조 · 회칙의 변경\n회칙은 멤버와 충분히 논의한 뒤 변경하며, 변경한 내용은 공지사항으로 안내합니다.', updatedAt: time(-20), editorId: DEMO_USER_ID },
     places: [{id:'place-demo-cafe',name:'오후 카페',address:'서울 마포구 연남동',createdAt:time(-20),updatedAt:time(-20)},{id:'place-demo-park',name:'주말 공원',address:'서울 성동구 성수동',createdAt:time(-20),updatedAt:time(-20)}],
     ballots: [],ballotResponses: [],mvpVotes: [],
     ledger: [
@@ -41,6 +41,7 @@ export function createDemoData(): AppData {
       { id: 'm-new', phone: '010-0000-1209', area: '서울 마포구' },
     ],
     posts: [
+      createBylawsNotice({ content: '제1조 · 모임의 이름\n우리 모임은 오후의 모임이라 부릅니다.\n\n제2조 · 함께하는 방식\n서로를 존중하고, 누구나 편안하게 의견을 나눕니다. 개인의 연락처와 사진을 동의 없이 외부에 공유하지 않습니다.\n\n제3조 · 정기 모임\n월 2회 모임을 기본으로 합니다. 일정 투표로 가능한 시간을 모으고, 관리자가 일정을 확정합니다. 참석이 어려워지면 미리 알려주세요.\n\n제4조 · 운영과 역할\n관리자는 가입 승인과 모임 운영을 맡습니다. 총무는 회비와 지출을 관리하고 정산 내역을 공유합니다. 투표 생성 권한은 관리자가 부여합니다.\n\n제5조 · 회비와 정산\n모임별 실제 발생한 비용을 참석 인원으로 나누어 정산합니다. 수입과 지출은 회계 내역에 기록하고 모든 멤버에게 공개합니다.\n\n제6조 · 회칙의 변경\n회칙은 멤버와 충분히 논의한 뒤 변경하며, 변경한 내용은 공지사항으로 안내합니다.', updatedAt: time(-20), editorId: DEMO_USER_ID }, DEMO_USER_ID)!,
       { id: 'post-notice', category: 'notice', title: '우리 모임, 이렇게 함께해요', body: '오후의 모임에 오신 걸 환영해요!\n\n한 달에 두 번, 주말 오후에 만나요. 산책도 하고 맛있는 것도 먹고, 때로는 전시도 함께 봐요.\n\n일정 투표에 가능한 시간을 모두 표시해 주세요. 가장 많이 겹치는 시간으로 약속을 정해요. 일정이 확정되면 캘린더에서 참석 여부를 알려주세요.\n\n서로의 시간을 존중하고, 편안하게 이야기 나눠요.', authorId: DEMO_USER_ID, createdAt: time(-4), updatedAt: time(-4), images: [], pinned: true, likedBy: ['m-jun','m-seo','m-ha','m-yu'] },
       { id: 'post-dues', category: 'notice', title: '이번 달 회비 정산 안내', body: '지난 모임 회비 정산을 마쳤어요.\n\n공간 대여 48,000원\n간식 및 음료 32,000원\n총 80,000원 / 8명 = 1인 10,000원\n\n궁금한 내용은 댓글로 남겨주세요. 다음 모임도 즐겁게 준비할게요!', authorId: 'm-jun', createdAt: time(-2,10), updatedAt: time(-2,10), images: [], pinned: false, likedBy: ['m-seo',DEMO_USER_ID] },
       { id: 'post-chat', category: 'chat', title: '이번 주말, 가볍게 산책 어때요?', body: '요즘 날씨가 산책하기 딱 좋더라고요.\n연남동에서 커피 한 잔 들고 경의선숲길 걸으면 좋겠어요. 관심 있는 분 있나요?', authorId: 'm-seo', createdAt: time(-1,17), updatedAt: time(-1,17), images: [], pinned: false, likedBy: ['m-do','m-ha',DEMO_USER_ID] },

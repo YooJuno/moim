@@ -152,13 +152,21 @@ describe.skipIf(!enabled)('Firebase access boundaries',()=>{
     await assertFails(updateDoc(doc(client('leader'),'members','leader'),{role:'member'}));
     await assertSucceeds(updateDoc(doc(client('leader'),'members','pending'),{status:'active'}));
   });
-  it('limits notices, pin changes, settings and bylaws to leaders',async()=>{
+  it('limits notices, pin changes and settings to leaders and retires the old rules editor',async()=>{
     const memberDb=client('member');
+    const leaderDb=client('leader');
     await assertFails(setDoc(doc(memberDb,'posts','n2'),post('n2','member','notice')));
     await assertFails(updateDoc(doc(memberDb,'posts','p1'),{pinned:true}));
     await assertFails(setDoc(doc(memberDb,'settings','club'),{name:'변경',description:''}));
     await assertFails(setDoc(doc(client('treasurer'),'settings','bylaws'),{content:'변경',updatedAt:now,editorId:'treasurer'}));
-    await assertSucceeds(setDoc(doc(client('leader'),'settings','bylaws'),{content:'변경',updatedAt:now,editorId:'leader'}));
+    await assertFails(setDoc(doc(leaderDb,'settings','bylaws'),{content:'변경',updatedAt:now,editorId:'leader'}));
+    await assertFails(setDoc(doc(memberDb,'posts','group-bylaws'),post('group-bylaws')));
+    const rulesPost=doc(leaderDb,'posts','group-bylaws');
+    await assertSucceeds(setDoc(rulesPost,{...post('group-bylaws','leader','notice'),body:'회'.repeat(20001),pinned:true}));
+    await assertSucceeds(getDoc(doc(memberDb,'posts','group-bylaws')));
+    await assertFails(updateDoc(doc(memberDb,'posts','group-bylaws'),{body:'임의 변경'}));
+    await assertFails(updateDoc(rulesPost,{category:'chat'}));
+    await assertSucceeds(updateDoc(rulesPost,{body:'회칙 수정'}));
     await assertSucceeds(setDoc(doc(memberDb,'posts','p2'),post('p2')));
     await assertFails(updateDoc(doc(client('creator'),'posts','p1'),{body:'다른 사람 글 수정'}));
   });

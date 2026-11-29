@@ -8,6 +8,7 @@ describe('shared poll and event login destinations', () => {
     expect(sharedDestination('/calendar', '?mvp=1&event=event-coffee&token=private')).toBe('/calendar?event=event-coffee&mvp=1');
     expect(validSharedDestination('/calendar?event=event-coffee&mvp=1')).toBe(true);
     expect(validSharedDestination('/calendar?event=event-coffee&mvp=1&mvp=0')).toBe(false);
+    expect(sharedDestination('/board','?post=group-bylaws&redirect=unrelated')).toBe('/board?post=group-bylaws');
     expect(validSharedDestination('/polls?poll=poll-weekend')).toBe(true);
   });
   it('rejects arbitrary destinations and ambiguous or invalid IDs', () => {

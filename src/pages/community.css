@@ -34,3 +34,5 @@
 }
 
 .membership-approval-row{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:14px 0;color:var(--text-6b7684);font-size:13px;border-top:1px solid var(--surface-e9edf4);margin-top:16px}.membership-approval-row input{width:18px;height:18px;accent-color:var(--blue)}
+
+.board-detail-body a { color: var(--blue-text); text-decoration: underline; text-underline-offset: 3px; overflow-wrap: anywhere; }

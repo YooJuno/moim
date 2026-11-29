@@ -10,6 +10,7 @@ import { Avatar, Badge, Button, EmptyState, Field, IconButton, Modal, PageHeader
 import { attachmentSize, PostAttachments } from '../components/PostAttachments';
 import { MAX_POST_FILES, validatePostFiles } from '../lib/attachments';
 import { MAX_POST_PHOTOS, validatePhotoFile } from '../lib/image-upload';
+import { BYLAWS_NOTICE_BODY_LIMIT, BYLAWS_NOTICE_ID } from '../lib/bylaws-notice';
 import './community.css';
 const categoryIcons = { notice: Megaphone, chat: MessageCircle, info: MessageCircle, gallery: Camera };
 const categories: Category[] = ['notice', 'chat', 'gallery'];
@@ -149,9 +150,9 @@ function PostEditor({ post, initialCategory, onClose, onSaved }: {
     }
     return <><Modal title={post ? t("게시글 수정") : t("새 이야기")} onClose={draft.close} busy={saving || uploading} wide footer={<><Button icon={X} iconOnly variant="secondary" onClick={draft.close} disabled={saving || uploading}>{t("취소")}</Button><Button icon={Send} iconOnly form="post-form" type="submit" loading={saving} disabled={uploading}>{post ? t("수정 완료") : t("올리기")}</Button></>}>
     <form id="post-form" className="stack board-editor" onSubmit={save}>
-      <Field label={t("게시판")}><select value={category} onChange={e => setCategory(e.target.value as Category)}>{categories.filter(key => key !== 'notice' || app.isAdmin || post?.category === 'notice').map(key => <option value={key} key={key}>{t(categoryLabels[key])}</option>)}</select></Field>
+      <Field label={t("게시판")}><select value={category} disabled={post?.id === BYLAWS_NOTICE_ID} onChange={e => setCategory(e.target.value as Category)}>{categories.filter(key => key !== 'notice' || app.isAdmin || post?.category === 'notice').map(key => <option value={key} key={key}>{t(categoryLabels[key])}</option>)}</select></Field>
       <Field label={t("제목")} required><input value={title} onChange={e => setTitle(e.target.value)} placeholder={t("제목을 입력해 주세요")} maxLength={100} required/></Field>
-      <Field label={t("내용")} required><textarea value={body} onChange={e => setBody(e.target.value)} placeholder={t("나누고 싶은 이야기를 적어주세요")} rows={7} maxLength={10000} required/></Field>
+      <Field label={t("내용")} required><textarea value={body} onChange={e => setBody(e.target.value)} placeholder={t("나누고 싶은 이야기를 적어주세요")} rows={7} maxLength={post?.id === BYLAWS_NOTICE_ID ? BYLAWS_NOTICE_BODY_LIMIT : 10000} required/></Field>
       <div className="board-upload-head"><span>{t("사진")}<span className="muted">{images.length}/{MAX_POST_PHOTOS} · {t("장당 20MB")}</span></span><Button iconOnly variant="secondary" size="sm" icon={ImagePlus} loading={uploading} onClick={() => inputRef.current?.click()} disabled={images.length >= MAX_POST_PHOTOS || saving}>{t("사진 추가")}</Button><input ref={inputRef} type="file" aria-label={t('사진 첨부')} accept="image/jpeg,image/png,image/webp,image/gif" multiple hidden disabled={saving || uploading} onChange={e => void upload(e.target.files)}/></div>
       {images.length > 0 && <div className="board-editor-images">{images.map((image, i) => <div key={`${image}-${i}`}><img src={image} alt={t("첨부 사진 {0}", { "0": i + 1 })}/><IconButton label={t("사진 {0} 삭제", { "0": i + 1 })} icon={X} onClick={() => setImages(current => current.filter((_, index) => index !== i))}/></div>)}</div>}
       <div className="board-file-upload"><div className="board-file-upload-head"><span>{t('파일')}<small>{attachments.length + newFiles.length}/{MAX_POST_FILES}</small></span><Button iconOnly variant="secondary" size="sm" icon={Paperclip} onClick={() => fileInputRef.current?.click()} disabled={saving || attachments.length + newFiles.length >= MAX_POST_FILES}>{t('파일 추가')}</Button><input ref={fileInputRef} type="file" aria-label={t('파일 첨부')} multiple hidden disabled={saving} onChange={event => selectFiles(event.target.files)}/></div><p className="board-file-limit">{t('파일당 5MB · 최대 3개')}</p>
@@ -173,7 +174,7 @@ function PostDetail({ post, onClose, onEdit }: {
     const [confirmDelete, setConfirmDelete] = useState(false);
     const [menuOpen, setMenuOpen] = useState(false);
     const author = app.members.find(member => member.id === post.authorId);
-    const canEdit = app.canParticipate && (app.isAdmin || app.user?.id === post.authorId);
+    const canEdit = app.canParticipate && (app.isAdmin || (post.category !== 'notice' && app.user?.id === post.authorId));
     const comments = app.comments.filter(item => item.postId === post.id).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
     useEffect(() => { setComment(''); setConfirmDelete(false); setMenuOpen(false); }, [post.id]);
     async function remove() { setBusy(true); try {
@@ -215,7 +216,10 @@ function PostDetail({ post, onClose, onEdit }: {
       <div className="board-detail-heading"><h2>{post.title}</h2>{canEdit && <div className="board-detail-menu"><IconButton label={t("게시글 관리")} icon={MoreHorizontal} onClick={() => setMenuOpen(!menuOpen)}/>{menuOpen && <div className="community-menu"><button onClick={onEdit}><Pencil size={15}/>{t("수정하기")}</button><button className="text-danger" onClick={() => { setConfirmDelete(true); setMenuOpen(false); }}><Trash2 size={15}/>{t("삭제하기")}</button></div>}</div>}</div>
       <div className="board-author"><Avatar member={author} name={memberName(app.members, post.authorId)} size={34}/><div><strong>{memberName(app.members, post.authorId)}</strong><span>{formatDate(post.createdAt, { year: 'numeric', month: 'long', day: 'numeric' })}{post.updatedAt !== post.createdAt && t(" · 수정됨")}</span></div>{post.pinned && <Badge tone="blue"><Pin size={12}/>{t("고정")}</Badge>}</div>
       {confirmDelete && <div className="community-confirm"><span>{t("게시글과 댓글을 삭제할까요?")}</span><Button icon={X} iconOnly variant="secondary" size="sm" onClick={() => setConfirmDelete(false)}>{t("취소")}</Button><Button icon={Trash2} iconOnly variant="danger" size="sm" loading={busy} onClick={remove}>{t("삭제")}</Button></div>}
-      <p className="board-detail-body">{post.body}</p>
+      <p className="board-detail-body">{post.id === BYLAWS_NOTICE_ID
+        ? post.body.split(/(https:\/\/[^\s]+)/g).map((part, index) =>
+            part.startsWith('https://') ? <a key={index} href={part} target="_blank" rel="noopener noreferrer">{part}</a> : part)
+        : post.body}</p>
       {post.images.length > 0 && <div className="board-detail-images">{post.images.map((image, i) => <a key={`${image}-${i}`} href={image} target="_blank" rel="noreferrer"><img src={image} alt={t("{0} 사진 {1}", { "0": post.title, "1": i + 1 })} loading="lazy"/></a>)}</div>}
       <PostAttachments post={post}/>
       <div className="board-detail-actions"><button className={`board-like ${post.likedBy.includes(app.user?.id ?? '') ? 'active' : ''}`} disabled={!app.canParticipate} onClick={like}><Heart size={18} fill={post.likedBy.includes(app.user?.id ?? '') ? 'currentColor' : 'none'}/>{t("좋아요 {0}", {"0":post.likedBy.length})}</button><span><MessageCircle size={17}/>{t("댓글 {0}", {"0":comments.length})}</span></div>

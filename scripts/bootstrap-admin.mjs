@@ -24,9 +24,8 @@ try {
     const memberRef = db.doc(`members/${account.uid}`);
     const profileRef = db.doc(`profiles/${account.uid}`);
     const settingsRef = db.doc('settings/club');
-    const bylawsRef = db.doc('settings/bylaws');
-    const [member, profile, settings, bylaws] = await Promise.all([
-      transaction.get(memberRef), transaction.get(profileRef), transaction.get(settingsRef), transaction.get(bylawsRef),
+    const [member, profile, settings] = await Promise.all([
+      transaction.get(memberRef), transaction.get(profileRef), transaction.get(settingsRef),
     ]);
     transaction.set(memberRef, {
       id: account.uid,
@@ -38,7 +37,6 @@ try {
     });
     if (!profile.exists) transaction.set(profileRef, { id: account.uid, phone: '', area: '' });
     if (!settings.exists) transaction.set(settingsRef, { name: '우리 모임', description: '함께 채우는 우리의 시간' });
-    if (!bylaws.exists) transaction.set(bylawsRef, { content: '', updatedAt: now, editorId: account.uid });
   });
   console.log(`관리자 등록 완료: ${account.email || account.uid} (${projectId})`);
 } catch (error) {
