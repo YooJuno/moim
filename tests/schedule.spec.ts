@@ -82,8 +82,8 @@ test('shared times, day override, voting, editing, confirmation and RSVP retain 
   await expect(dialog.getByText('서울숲 방문자센터')).toBeVisible();
   await expect(dialog.getByText('투표로 확정', { exact: true })).toHaveCount(0);
   const rsvp = dialog.getByRole('region', { name: '참석 여부', exact: true });
-  await rsvp.getByRole('button', { name: '참여해요' }).click();
   await expect(rsvp).toContainText('참여 예정');
+  await expect(rsvp.getByRole('button', { name: '참여해요' })).toHaveCount(0);
   await rsvp.getByRole('button', { name: '참석 여부 변경' }).click();
   await rsvp.getByRole('button', { name: '어려워요' }).click();
   await expect(rsvp).toContainText('불참');
