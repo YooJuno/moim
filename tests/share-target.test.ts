@@ -5,6 +5,9 @@ describe('shared poll and event login destinations', () => {
   it('preserves the selected record and removes unrelated parameters', () => {
     expect(sharedDestination('/polls', '?poll=poll-weekend&token=private&create=1')).toBe('/polls?poll=poll-weekend');
     expect(sharedDestination('/calendar', '?event=event-coffee&kakao=1')).toBe('/calendar?event=event-coffee');
+    expect(sharedDestination('/calendar', '?mvp=1&event=event-coffee&token=private')).toBe('/calendar?event=event-coffee&mvp=1');
+    expect(validSharedDestination('/calendar?event=event-coffee&mvp=1')).toBe(true);
+    expect(validSharedDestination('/calendar?event=event-coffee&mvp=1&mvp=0')).toBe(false);
     expect(validSharedDestination('/polls?poll=poll-weekend')).toBe(true);
   });
   it('rejects arbitrary destinations and ambiguous or invalid IDs', () => {

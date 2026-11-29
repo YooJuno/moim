@@ -583,8 +583,12 @@ export function AppProvider({children}: {children: ReactNode}) {
       if(!event.title.trim() || event.title.length>120 || event.description.length>10000 || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(event.start) || !/^(?:(?:[01]\d|2[0-3]):[0-5]\d|24:00)$/.test(event.end) || !event.location.trim() || event.location.length>500 || !/^\d{4}-\d{2}-\d{2}$/.test(event.date) || event.start>=event.end) throw new Error('일정 제목, 날짜, 시간과 장소를 확인해 주세요.');
       if(event.invitedMemberIds && (event.invitedMemberIds.length>500 || new Set(event.invitedMemberIds).size!==event.invitedMemberIds.length || event.invitedMemberIds.some(id=>!dataRef.current.members.some(member=>member.id===id&&member.status==='active'&&!member.removedAt))))throw new Error('초대할 멤버를 다시 확인해 주세요.');
       if(event.calendarLink && !old?.calendarLink) throw new Error('Google 캘린더 초대에서 일정을 연결해 주세요.');
-      const {calendarLink:_incomingCalendarLink,...eventFields}=event;
-      const build=(current?: MoimEvent) => clean({...eventFields,title:event.title.trim(),location:event.location.trim(),creatorId:current?.creatorId ?? actor.id,createdAt:current?.createdAt ?? new Date().toISOString(),...(current?.pollId ? {pollId:current.pollId}:{}),...(current?.calendarLink ? {calendarLink:current.calendarLink}:{})});
+      const {calendarLink:_incomingCalendarLink,mvpStartedAt:_incomingMvpStart,mvpClosedAt:_incomingMvpClose,...eventFields}=event;
+      const build=(current?: MoimEvent): MoimEvent => ({
+        ...clean({...eventFields,title:event.title.trim(),location:event.location.trim(),creatorId:current?.creatorId ?? actor.id,createdAt:current?.createdAt ?? new Date().toISOString(),...(current?.pollId ? {pollId:current.pollId}:{}),...(current?.calendarLink ? {calendarLink:current.calendarLink}:{})}),
+        ...(current?.mvpStartedAt != null ? {mvpStartedAt:current.mvpStartedAt}:{}),
+        ...(current?.mvpClosedAt != null ? {mvpClosedAt:current.mvpClosedAt}:{}),
+      });
       if(isDemo) applyDemo({...dataRef.current,events:replace(dataRef.current.events,build(old))});
       else {await runTransaction(database(),async transaction=>{const eventRef=doc(database(),'events',event.id);const snapshot=await transaction.get(eventRef);if(mustExist && !snapshot.exists())throw new Error('이미 삭제된 일정이에요. 캘린더에서 다시 확인해 주세요.');if(!mustExist && snapshot.exists())throw new Error('다른 변경이 있어요. 새로 확인한 뒤 수정해 주세요.');const next=build(snapshot.exists() ? snapshot.data() as MoimEvent : undefined);transaction.set(eventRef,{...next,endAt:Timestamp.fromDate(eventEnd(next))});queueCalendarSync(transaction,event.id,actor.id);});kickKakaoCalendarSync(event.id);}
     },
@@ -610,9 +614,32 @@ export function AppProvider({children}: {children: ReactNode}) {
         if(pollSnapshot?.exists() && pollSnapshot.data().eventId===id && pollSnapshot.data().status==='confirmed') transaction.update(pollSnapshot.ref,{status:'closed',eventId:deleteField(),updatedAt:new Date().toISOString()});
       });kickKakaoCalendarSync(id);}
     },
+    async setMvpVoting(eventId, action) {
+      admin();
+      const field = action === 'start' ? 'mvpStartedAt' : 'mvpClosedAt';
+      const validate = (event: MoimEvent | undefined, now: number) => {
+        if (!event) throw new Error('일정을 찾을 수 없어요.');
+        const voting = mvpWindow(event, now);
+        if (action === 'start' ? !voting.canStart : !voting.isOpen)
+          throw new Error('투표 상태가 바뀌었어요. 다시 확인해 주세요.');
+      };
+      if (isDemo) {
+        const current = dataRef.current;
+        const event = current.events.find(item => item.id === eventId);
+        const now = Date.now();
+        validate(event, now);
+        applyDemo({...current,events:replace(current.events,{...event!,[field]:now})});
+        return;
+      }
+      await runTransaction(database(), async transaction => {
+        const event = await transaction.get(doc(database(), 'events', eventId));
+        validate(event.data() as MoimEvent | undefined, Date.now());
+        transaction.update(event.ref, {[field]:serverTimestamp()});
+      });
+    },
     async saveMvpVote(eventId,candidateId) {
       const actor=active();const id=`${eventId}_${actor.id}`;
-      const validate=(event:MoimEvent,voterGoing:boolean,candidateGoing:boolean,candidateActive:boolean)=>{if(!mvpWindow(event).isOpen)throw new Error('MVP 투표는 모임 종료 후 1시간 동안 참여할 수 있어요.');if(!voterGoing)throw new Error('이 모임에 참여한 멤버만 투표할 수 있어요.');if(!candidateGoing || !candidateActive)throw new Error('참여한 멤버 중에서 선택해 주세요.');};
+      const validate=(event:MoimEvent,voterGoing:boolean,candidateGoing:boolean,candidateActive:boolean)=>{if(!mvpWindow(event).isOpen)throw new Error('현재 MVP 투표에 참여할 수 없어요.');if(!voterGoing)throw new Error('이 모임에 참여한 멤버만 투표할 수 있어요.');if(!candidateGoing || !candidateActive)throw new Error('참여한 멤버 중에서 선택해 주세요.');};
       const next={id,eventId,memberId:actor.id,candidateId,updatedAt:new Date().toISOString()};
       if(isDemo){const event=dataRef.current.events.find(item=>item.id===eventId);if(!event)throw new Error('일정을 찾을 수 없어요.');validate(event,dataRef.current.rsvps.some(item=>item.eventId===eventId && item.memberId===actor.id && item.status==='going'),dataRef.current.rsvps.some(item=>item.eventId===eventId && item.memberId===candidateId && item.status==='going'),dataRef.current.members.some(item=>item.id===candidateId && item.status==='active'));applyDemo({...dataRef.current,mvpVotes:replace(dataRef.current.mvpVotes,next)});}
       else await runTransaction(database(),async transaction=>{const event=await transaction.get(doc(database(),'events',eventId));const voter=await transaction.get(doc(database(),'rsvps',`${eventId}_${actor.id}`));const candidate=await transaction.get(doc(database(),'rsvps',`${eventId}_${candidateId}`));const member=await transaction.get(doc(database(),'members',candidateId));if(!event.exists())throw new Error('일정을 찾을 수 없어요.');validate(event.data() as MoimEvent,voter.data()?.status==='going',candidate.data()?.status==='going',member.data()?.status==='active');transaction.set(doc(database(),'mvpVotes',id),next);});

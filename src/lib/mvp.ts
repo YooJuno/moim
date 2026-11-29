@@ -1,6 +1,19 @@
 import type { MoimEvent } from './types';
-export function mvpWindow(event:MoimEvent,now=Date.now()){
-  const end=new Date(`${event.date}T${event.end}:00+09:00`).getTime();
-  const opens=end,closes=end+60*60*1000;
-  return {opens,closes,isOpen:now>=opens&&now<closes,isClosed:now>=closes};
+
+function timestampMillis(value: MoimEvent['mvpStartedAt']) {
+  return typeof value === 'number' ? value : value?.toMillis();
+}
+
+export function mvpWindow(event: MoimEvent, now = Date.now()) {
+  const end = Date.parse(`${event.date}T${event.end}:00+09:00`);
+  const manualStart = timestampMillis(event.mvpStartedAt);
+  const manualClose = timestampMillis(event.mvpClosedAt);
+  const opens = manualStart ?? end;
+  const closes = Math.min(opens + 60 * 60 * 1000, manualClose ?? Infinity);
+  const isClosed = manualClose !== undefined || now >= closes;
+  return {
+    opens, closes, isClosed,
+    isOpen: !isClosed && now >= opens && now < closes,
+    canStart: manualStart === undefined && !isClosed && now < end,
+  };
 }

@@ -1,6 +1,6 @@
 import { useI18n } from "../lib/preferences";
 import { useEffect, useRef, useState } from 'react';
-import { CalendarDays, Check, Clock3, Copy, Link2, MapPin, MessageCircle, Share2, UsersRound, X } from 'lucide-react';
+import { CalendarDays, Check, Clock3, Copy, Link2, MapPin, MessageCircle, Share2, Trophy, UsersRound, X } from 'lucide-react';
 import { useApp } from '../lib/store';
 import type { MoimEvent, Poll } from '../lib/types';
 import { errorMessage, formatDate } from '../lib/utils';
@@ -9,11 +9,13 @@ import { Button, Modal, useToast } from './ui';
 import './invite-share.css';
 import { isNativeApp, shareOrigin } from '../native/platform';
 import { ShareQr } from './ShareQr';
-export function InviteShare({ event, poll, onClose }: {
-    event?: MoimEvent;
-    poll?: Poll;
-    onClose: () => void;
-}) {
+import { mvpVotePath } from '../lib/share-target';
+type InviteShareProps = {onClose: () => void} & (
+    {event: MoimEvent; mvp?: boolean; poll?: never} |
+    {poll: Poll; event?: never; mvp?: never} |
+    {event?: never; poll?: never; mvp?: never}
+);
+export function InviteShare({ event, poll, mvp, onClose }: InviteShareProps) {
     const { t } = useI18n();
     const { settings } = useApp();
     const toast = useToast();
@@ -23,11 +25,11 @@ export function InviteShare({ event, poll, onClose }: {
     const [kakaoFailed, setKakaoFailed] = useState(false);
     const input = useRef<HTMLInputElement>(null);
     const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-    const url = new URL(poll ? `/polls?poll=${encodeURIComponent(poll.id)}` : event ? `/calendar?event=${encodeURIComponent(event.id)}` : '/', shareOrigin()).href;
-    const title = poll ? `${settings.name} · ${poll.title}` : event ? `${settings.name} · ${event.title}` : settings.name;
+    const url = new URL(poll ? `/polls?poll=${encodeURIComponent(poll.id)}` : event ? (mvp ? mvpVotePath(event.id) : `/calendar?event=${encodeURIComponent(event.id)}`) : '/', shareOrigin()).href;
+    const title = mvp ? `${event?.title} · ${t('MVP 투표')}` : poll ? `${settings.name} · ${poll.title}` : event ? `${settings.name} · ${event.title}` : settings.name;
     const dates = poll ? [...new Set(poll.slots.map(slot => slot.date))].sort() : [];
     const dateRange = dates.length ? `${formatDate(dates[0])}${dates.length > 1 ? `–${formatDate(dates.at(-1)!)}` : ''}` : '';
-    const text = poll ? [t('가능한 시간을 선택해 주세요.'), dateRange].filter(Boolean).join('\n') : event ? `${formatDate(event.date)} ${event.start}–${event.end}${event.location ? `\n${event.location}` : ''}` : '모임 초대';
+    const text = mvp ? '' : poll ? [t('가능한 시간을 선택해 주세요.'), dateRange].filter(Boolean).join('\n') : event ? `${formatDate(event.date)} ${event.start}–${event.end}${event.location ? `\n${event.location}` : ''}` : '모임 초대';
     useEffect(() => {
         let alive = true;
         if (kakaoShareConfigured)
@@ -101,7 +103,7 @@ export function InviteShare({ event, poll, onClose }: {
             return;
         setBusy('kakao');
         try {
-            await shareWithKakao({ title, text, url, event: !!event, poll: !!poll });
+            await shareWithKakao({ title, text, url, event: !!event, poll: !!poll || !!mvp });
         }
         catch (error) {
             toast(errorMessage(error), 'error');
@@ -110,8 +112,8 @@ export function InviteShare({ event, poll, onClose }: {
             setBusy(null);
         }
     };
-    return <Modal title={poll ? t("투표 공유") : event ? t("일정 공유") : t("모임 초대")} onClose={onClose} footer={<Button icon={X} iconOnly variant="secondary" onClick={onClose}>{t("닫기")}</Button>}>
-    <div className="invite-summary"><div className="invite-symbol">{event || poll ? <CalendarDays size={25}/> : <UsersRound size={25}/>}</div><div><span>{event || poll ? settings.name : t("우리 모임")}</span><strong>{poll?.title ?? event?.title ?? settings.name}</strong>{poll && <><p><CalendarDays size={13}/>{dateRange}</p></>}{event && <><p><Clock3 size={13}/>{formatDate(event.date)} · {event.start}–{event.end}</p>{event.location && <p><MapPin size={13}/>{event.location}</p>}</>}</div></div>
+    return <Modal title={mvp ? t("MVP 투표 공유") : poll ? t("투표 공유") : event ? t("일정 공유") : t("모임 초대")} onClose={onClose} footer={<Button icon={X} iconOnly variant="secondary" onClick={onClose}>{t("닫기")}</Button>}>
+    <div className="invite-summary"><div className="invite-symbol">{mvp ? <Trophy size={25}/> : event || poll ? <CalendarDays size={25}/> : <UsersRound size={25}/>}</div><div><span>{event || poll ? settings.name : t("우리 모임")}</span><strong>{poll?.title ?? event?.title ?? settings.name}</strong>{poll && <><p><CalendarDays size={13}/>{dateRange}</p></>}{event && !mvp && <><p><Clock3 size={13}/>{formatDate(event.date)} · {event.start}–{event.end}</p>{event.location && <p><MapPin size={13}/>{event.location}</p>}</>}</div></div>
     <ShareQr url={url} title={title}/>
     <div className="invite-url"><Link2 size={17}/><input ref={input} aria-label={t("공유 링크")} value={url} readOnly onFocus={e => e.currentTarget.select()}/></div>
     <div className="invite-actions"><Button variant="secondary" icon={copied ? Check : Copy} onClick={() => void copy()} disabled={busy !== null}>{copied ? t("복사됨") : t("링크 복사")}</Button><Button icon={Share2} loading={busy === 'native'} disabled={busy === 'kakao'} onClick={() => void nativeShare()}>{t("공유하기")}</Button></div>

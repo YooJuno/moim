@@ -166,7 +166,7 @@ service cloud.firestore {
         && link.attendeeIds is list && link.attendeeIds.size() <= 500 && link.attendeeIds.size() == link.attendeeIds.toSet().size();
     }
     function validEvent(data, eventId) {
-      return data.keys().hasOnly(['id','title','description','date','start','end','location','creatorId','createdAt','pollId','calendarLink','endAt','invitedMemberIds'])
+      return data.keys().hasOnly(['id','title','description','date','start','end','location','creatorId','createdAt','pollId','calendarLink','endAt','invitedMemberIds','mvpStartedAt','mvpClosedAt'])
         && data.keys().hasAll(['id','title','description','date','start','end','location','creatorId','createdAt'])
         && data.id == eventId && data.title is string && data.title.size() > 0 && data.title.size() <= 120
         && data.description is string && data.description.size() <= 10000
@@ -178,7 +178,21 @@ service cloud.firestore {
         && (!('invitedMemberIds' in data) || (data.invitedMemberIds is list && data.invitedMemberIds.size() <= 500 && data.invitedMemberIds.size() == data.invitedMemberIds.toSet().size()))
         && (!('pollId' in data) || data.pollId is string)
         && (!('calendarLink' in data) || validCalendarLink(data.calendarLink))
-        && (!('endAt' in data) || data.endAt is timestamp);
+        && (!('endAt' in data) || data.endAt is timestamp)
+        && (!('mvpStartedAt' in data) || data.mvpStartedAt is timestamp)
+        && (!('mvpClosedAt' in data) || data.mvpClosedAt is timestamp);
+    }
+    function mvpOpen(event) {
+      let opens = event.get('mvpStartedAt',event.get('endAt',null));
+      return opens is timestamp && !('mvpClosedAt' in event)
+        && request.time >= opens && request.time < opens + duration.value(1,'h');
+    }
+    function validMvpTransition(before,after) {
+      let changed = after.diff(before).affectedKeys();
+      return !changed.hasAny(['mvpStartedAt','mvpClosedAt'])
+        || (changed.hasOnly(['mvpStartedAt']) && !('mvpStartedAt' in before) && !('mvpClosedAt' in before)
+          && before.endAt > request.time && after.mvpStartedAt == request.time)
+        || (changed.hasOnly(['mvpClosedAt']) && mvpOpen(before) && after.mvpClosedAt == request.time);
     }
 
     match /members/{memberId} {
@@ -316,8 +330,10 @@ service cloud.firestore {
     match /events/{eventId} {
       allow read: if readable();
       allow create: if admin() && validEvent(request.resource.data, eventId) && request.resource.data.creatorId == request.auth.uid && request.resource.data.endAt is timestamp
+        && !request.resource.data.keys().hasAny(['mvpStartedAt','mvpClosedAt'])
         && (!('calendarLink' in request.resource.data) || request.resource.data.calendarLink.ownerId == request.auth.uid);
       allow update: if admin() && validEvent(request.resource.data, eventId)
+        && validMvpTransition(resource.data,request.resource.data)
         && request.resource.data.creatorId == resource.data.creatorId && request.resource.data.createdAt == resource.data.createdAt
         && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['calendarLink'])
           || ('calendarLink' in request.resource.data && request.resource.data.calendarLink.ownerId == request.auth.uid
@@ -410,7 +426,7 @@ service cloud.firestore {
         && request.resource.data.id == voteId && request.resource.data.memberId == request.auth.uid
         && request.resource.data.eventId is string && voteId == request.resource.data.eventId + '_' + request.auth.uid
         && request.resource.data.candidateId is string && request.resource.data.updatedAt is string
-        && event().endAt is timestamp && request.time >= event().endAt && request.time < event().endAt + duration.value(1,'h')
+        && mvpOpen(event())
         && get(/databases/$(database)/documents/rsvps/$(request.resource.data.eventId + '_' + request.auth.uid)).data.status == 'going'
         && get(/databases/$(database)/documents/rsvps/$(request.resource.data.eventId + '_' + request.resource.data.candidateId)).data.status == 'going'
         && get(/databases/$(database)/documents/members/$(request.resource.data.candidateId)).data.status == 'active';

@@ -38,12 +38,13 @@ export function Calendar() {
     const [busy, setBusy] = useState(false);
     const [daySheet, setDaySheet] = useState(false);
     const selected = app.events.find(event => event.id === params.get('event'));
+    const mvpOnly = params.get('mvp') === '1';
     const monthKey = `${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, '0')}`;
     const monthEvents = app.events.filter(event => event.date.startsWith(monthKey)).sort((a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start));
     const birthdayPeople = selectedDate ? birthdaysOnDate(app.members, selectedDate).map(member => ({ member, date: selectedDate })) : birthdaysInMonth(app.members, monthKey);
     const visibleEvents = selectedDate ? app.events.filter(event => event.date === selectedDate).sort((a, b) => a.start.localeCompare(b.start)) : monthEvents;
-    const closeDetail = () => { const next = new URLSearchParams(params); next.delete('event'); setParams(next, { replace: true }); };
-    const openDetail = (event: MoimEvent) => { setDaySheet(false); const next = new URLSearchParams(params); next.set('event', event.id); next.delete('date'); setParams(next); };
+    const closeDetail = () => { const next = new URLSearchParams(params); next.delete('event'); next.delete('mvp'); setParams(next, { replace: true }); };
+    const openDetail = (event: MoimEvent) => { setDaySheet(false); const next = new URLSearchParams(params); next.set('event', event.id); next.delete('date'); next.delete('mvp'); setParams(next); };
     useEffect(() => { if (selected) {
         const date = new Date(`${selected.date}T12:00:00`);
         setMonth(new Date(date.getFullYear(), date.getMonth(), 1));
@@ -84,7 +85,11 @@ export function Calendar() {
       <aside className="calendar-agenda">{!daySheet && agenda}</aside>
     </div>
     {daySheet && selectedDate && !selected && !editing && !deleting && <Modal className="calendar-day-sheet" title={formatDate(selectedDate, { month: 'long', day: 'numeric', weekday: 'short' })} onClose={() => setDaySheet(false)}><div className="calendar-agenda">{agenda}</div></Modal>}
-    {selected && !editing && !deleting && <EventDetail event={selected} onClose={closeDetail} onEdit={() => { closeDetail(); setEditing(selected); }} onDelete={() => { closeDetail(); setDeleting(selected); }}/>}
+    {selected && !editing && !deleting && (mvpOnly
+        ? <Modal title={selected.title} onClose={closeDetail} className="mvp-detail" footer={<Button size="sm" variant="secondary" icon={CalendarDays} onClick={() => openDetail(selected)}>{t('일정 보기')}</Button>}>
+            <MvpVoting key={selected.id} event={selected}/>
+        </Modal>
+        : <EventDetail event={selected} onClose={closeDetail} onEdit={() => { closeDetail(); setEditing(selected); }} onDelete={() => { closeDetail(); setDeleting(selected); }}/>)}
     {editing && <EventEditor event={editing === 'new' ? undefined : editing} initialDate={selectedDate ?? today()} onClose={() => setEditing(null)} onSaved={event => { setEditing(null); openDetail(event); }}/>}
     {deleting && <Modal title={t("일정을 삭제할까요?")} onClose={() => !busy && setDeleting(null)} footer={<><Button icon={X} iconOnly variant="secondary" disabled={busy} onClick={() => setDeleting(null)}>{t("취소")}</Button><Button icon={Trash2} iconOnly variant="danger" loading={busy} onClick={async () => { setBusy(true); try {
         await app.deleteEvent(deleting.id);

@@ -347,6 +347,24 @@ describe.skipIf(!enabled)('Firebase access boundaries',()=>{
     await assertFails(setDoc(doc(db,'mvpVotes','mvp-open_member'),{...vote('mvp-open'),candidateId:'leader'}));
     await assertFails(setDoc(doc(db,'mvpVotes','mvp-open_creator'),{...vote('mvp-open'),id:'mvp-open_creator',memberId:'creator'}));
   });
+  it('lets only administrators open MVP early and close it for all voters', async () => {
+    const leader = client('leader'), attendee = client('member'), id = 'mvp-before';
+    const eventRef = doc(leader, 'events', id);
+    const vote = {id:`${id}_member`,eventId:id,memberId:'member',candidateId:'creator',updatedAt:now};
+    const voteRef = doc(attendee, 'mvpVotes', vote.id);
+    await assertFails(updateDoc(doc(attendee,'events',id), {mvpStartedAt:serverTimestamp()}));
+    await assertFails(updateDoc(eventRef, {mvpClosedAt:serverTimestamp()}));
+    await assertFails(updateDoc(eventRef, {mvpStartedAt:Timestamp.fromMillis(Date.now()-60000)}));
+    await assertSucceeds(updateDoc(eventRef, {mvpStartedAt:serverTimestamp()}));
+    await assertSucceeds(setDoc(voteRef, vote));
+    await assertSucceeds(updateDoc(eventRef, {location:'변경한 장소'}));
+    await assertFails(updateDoc(eventRef, {mvpStartedAt:serverTimestamp()}));
+    await assertFails(updateDoc(doc(attendee,'events',id), {mvpClosedAt:serverTimestamp()}));
+    await assertSucceeds(updateDoc(eventRef, {mvpClosedAt:serverTimestamp()}));
+    await assertFails(updateDoc(voteRef, {candidateId:'member'}));
+    await assertFails(updateDoc(eventRef, {mvpClosedAt:deleteField()}));
+    await assertFails(updateDoc(doc(leader,'events','mvp-expired'), {mvpStartedAt:serverTimestamp()}));
+  });
 
 
   it('lets only leaders add offline roster records without granting authentication permissions',async()=>{

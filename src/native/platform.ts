@@ -1,4 +1,5 @@
 import { Capacitor } from '@capacitor/core';
+import { mvpVotePath } from '../lib/share-target';
 
 export const isNativeApp = import.meta.env.VITE_APP_PLATFORM === 'ios' && Capacitor.isNativePlatform();
 export const NATIVE_ORIGIN = 'capacitor://localhost';
@@ -25,7 +26,10 @@ export function nativeDestination(value: string): string | null {
     if (!['/polls','/calendar','/board'].includes(path)) return null;
     const key = path === '/polls' ? 'poll' : path === '/calendar' ? 'event' : 'post';
     const id = url.searchParams.get(key);
-    if (!id || !/^[A-Za-z0-9:_-]{1,128}$/.test(id) || url.searchParams.getAll(key).length !== 1 || [...url.searchParams.keys()].some(value => value !== key)) return null;
+    if (!id || !/^[A-Za-z0-9:_-]{1,128}$/.test(id) || url.searchParams.getAll(key).length !== 1) return null;
+    const keys = [...url.searchParams.keys()];
+    if (path === '/calendar' && keys.length === 2 && url.searchParams.get('mvp') === '1') return mvpVotePath(id);
+    if (keys.length !== 1) return null;
     return `${path}?${key}=${encodeURIComponent(id)}`;
   } catch { return null; }
 }
