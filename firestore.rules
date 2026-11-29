@@ -377,7 +377,16 @@ service cloud.firestore {
           && poll.status == 'confirmed' && poll.eventId == data.eventId;
       }
       allow read: if readable();
-      allow create: if active() && validRsvp() && (ownResponse() || initialPollAttendance());
+      function activeAttendee(memberId) {
+        let member = get(/databases/$(database)/documents/members/$(memberId)).data;
+        return member.status == 'active' && !('removedAt' in member);
+      }
+      function adminAttendance() {
+        let data = request.resource.data;
+        return admin() && data.status == 'going' && exists(/databases/$(database)/documents/events/$(data.eventId))
+          && activeAttendee(data.memberId);
+      }
+      allow create: if active() && validRsvp() && (ownResponse() || adminAttendance() || initialPollAttendance());
       allow update: if active() && validRsvp() && ownResponse();
       allow delete: if false;
     }

@@ -228,9 +228,8 @@ describe.skipIf(!enabled)('Firebase access boundaries',()=>{
     await assertSucceeds(updateDoc(response,{status:'notGoing'}));
     await assertFails(updateDoc(doc(db,'rsvps',`${id}_member`),{status:'going'}));
     await assertFails(setDoc(doc(client('member'),'mvpVotes',vote.id),vote));
-    await assertFails(setDoc(doc(db,'rsvps',`${id}_treasurer`),{id:`${id}_treasurer`,eventId:id,memberId:'treasurer',status:'going',updatedAt:now}));
   });
-  it('rejects attendance on behalf of another member without an atomic linked poll confirmation',async()=>{
+  it('rejects attendance for a new event without an atomic linked poll confirmation',async()=>{
     for(const [id,actor,withPoll,status,invited] of [
       ['no-poll','leader',false,'going',true],
       ['wrong-actor','creator',true,'going',true],
@@ -244,6 +243,29 @@ describe.skipIf(!enabled)('Firebase access boundaries',()=>{
       await assertFails(batch.commit());
     }
   });
+  it('allows a leader to add active attendees to an existing event without overwriting responses', async () => {
+    const leader = client('leader');
+    const response = (memberId: string, status = 'going', eventId = 'e1') => ({
+      id: `${eventId}_${memberId}`, eventId, memberId, status, updatedAt: now,
+    });
+    const write = (db: ReturnType<typeof client>, data: ReturnType<typeof response>) =>
+      setDoc(doc(db, 'rsvps', data.id), data);
+    await assertFails(write(client('creator'), response('treasurer')));
+    await assertFails(write(leader, response('pending')));
+    await assertFails(write(leader, response('missing')));
+    await assertFails(write(leader, response('treasurer', 'going', 'missing')));
+    await assertFails(write(leader, response('treasurer', 'notGoing')));
+    const batch = writeBatch(leader);
+    const added = response('treasurer');
+    batch.set(doc(leader, 'rsvps', added.id), added);
+    batch.set(doc(leader, 'calendarSyncRequests', 'e1_leader'), {
+      id: 'e1_leader', eventId: 'e1', requestedBy: 'leader', status: 'pending', requestedAt: serverTimestamp(),
+    });
+    await assertSucceeds(batch.commit());
+    await assertSucceeds(write(client('treasurer'), response('treasurer', 'notGoing')));
+    await assertFails(write(leader, added));
+  });
+
   it('returns a confirmed poll to closed only when its linked event is deleted in the same batch',async()=>{
     const db=client('leader');
     await assertFails(updateDoc(doc(db,'polls','confirmed'),{status:'closed',eventId:deleteField()}));

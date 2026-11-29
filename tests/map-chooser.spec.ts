@@ -32,7 +32,7 @@ for (const viewport of [{ name: 'desktop', width: 1440, height: 1000 }, { name: 
       const place = await preparePlace(page, separator);
       const originalURL = page.url();
       const before = await page.evaluate(() => localStorage.getItem('moim-demo-v1'));
-      await place.getByRole('button', { name: '지도 보기', exact: true }).click();
+      await place.getByRole('button', { name: '지도·길찾기', exact: true }).click();
       const chooser = page.getByRole('dialog', { name: '지도 앱 선택', exact: true });
       await expect(chooser).toBeVisible();
       expect(await chooser.getByRole('link').evaluateAll(links => links.map(link => link.getAttribute('aria-label')))).toEqual(['네이버지도', '카카오맵', 'Google 지도']);
@@ -66,13 +66,12 @@ for (const viewport of [{ name: 'desktop', width: 1440, height: 1000 }, { name: 
       for (const button of await hero.getByRole('button').all()) {
         await expect(button).toBeVisible();
       }
-      await expect(hero.getByRole('button')).toHaveCount(2);
-      await hero.getByRole('button', { name: '지도 보기', exact: true }).click();
-      let homeChooser = page.getByRole('dialog', { name: '지도 앱 선택', exact: true });
+      await expect(hero.getByRole('button')).toHaveCount(1);
+      await hero.getByRole('button', { name: '지도·길찾기', exact: true }).click();
+      const homeChooser = page.getByRole('dialog', { name: '지도 앱 선택', exact: true });
       for (const [index, link] of (await homeChooser.getByRole('link').all()).entries()) await expect(link).toHaveAttribute('href', expected[index]);
-      await homeChooser.getByRole('button', { name: '닫기', exact: true }).click();
-      await hero.getByRole('button', { name: '길찾기', exact: true }).click();
-      homeChooser = page.getByRole('dialog', { name: '길찾기 앱 선택', exact: true });
+      await homeChooser.getByRole('button', { name: '길찾기', exact: true }).click();
+      await expect(homeChooser.getByRole('button', { name: '길찾기', exact: true })).toHaveAttribute('aria-pressed', 'true');
       await expect(homeChooser.getByRole('link', { name: '네이버지도', exact: true })).toHaveAttribute('href', expected[0]);
       await expect(homeChooser.getByRole('link', { name: '카카오맵', exact: true })).toHaveAttribute('href', expected[1]);
       expect(new URL((await homeChooser.getByRole('link', { name: 'Google 지도', exact: true }).getAttribute('href'))!).searchParams.get('destination')).toBe(address);
@@ -85,9 +84,10 @@ for (const viewport of [{ name: 'desktop', width: 1440, height: 1000 }, { name: 
       await page.goto('/calendar?event=event-coffee');
       const event = page.getByRole('dialog', { name: '커피 한 잔, 함께해요', exact: true });
       await expect(event).toBeVisible();
-      const trigger = event.getByRole('button', { name: '길찾기', exact: true });
+      const trigger = event.getByRole('button', { name: '지도·길찾기', exact: true });
       await trigger.click();
-      const chooser = page.getByRole('dialog', { name: '길찾기 앱 선택', exact: true });
+      const chooser = page.getByRole('dialog', { name: '지도 앱 선택', exact: true });
+      await chooser.getByRole('button', { name: '길찾기', exact: true }).click();
       await expect(chooser.getByRole('link')).toHaveCount(3);
       for (const provider of ['네이버지도', '카카오맵']) {
         await expect(chooser.getByRole('link', { name: provider, exact: true })).toHaveAccessibleDescription('장소 선택 후 길찾기');
@@ -117,8 +117,9 @@ for (const viewport of [{ name: 'desktop', width: 1440, height: 1000 }, { name: 
       await expect(page.locator('html')).toHaveAttribute('lang', 'en');
       await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
       const place = page.locator('.place-directory-card').first();
-      await place.getByRole('button', { name: 'Directions', exact: true }).click();
-      const chooser = page.getByRole('dialog', { name: 'Choose a map for directions', exact: true });
+      await place.getByRole('button', { name: 'Map and directions', exact: true }).click();
+      const chooser = page.getByRole('dialog', { name: 'Choose a map', exact: true });
+      await chooser.getByRole('button', { name: 'Directions', exact: true }).click();
       await expect(chooser).toBeVisible();
       expect(await chooser.getByRole('link').evaluateAll(links => links.map(link => link.getAttribute('aria-label')))).toEqual(['NAVER Maps', 'Kakao Map', 'Google Maps']);
       await expect(chooser.getByRole('link', { name: 'NAVER Maps', exact: true })).toHaveAccessibleDescription('Choose a place, then Directions');

@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, Cake, CalendarDays, Check, ChevronRight, Clock3, ListChecks, MapPin, Users, Vote } from 'lucide-react';
+import { ArrowRight, Cake, CalendarDays, Check, ChevronRight, Clock3, ListChecks, MapPin, Users } from 'lucide-react';
 import { MapLinks } from '../components/MapLinks';
 import { Avatar, PageHeader } from '../components/ui';
 import { useApp } from '../lib/store';
@@ -38,7 +38,7 @@ export function Home() {
     <div className="home-dashboard">
       <section className="home-panel home-polls-panel" aria-label={t('진행 중인 투표')}>
         <div className="home-panel-heading">
-          <div className="home-poll-heading"><h2><span className="home-section-icon"><ListChecks size={17} aria-hidden="true"/></span>{t('진행 중인 투표')}<span className="home-section-count">{openPolls.length}</span></h2>
+          <div className="home-poll-heading"><h2><span className="home-section-icon"><ListChecks size={17} aria-hidden="true"/></span>{t('진행 중인 투표')}{openPolls.length > 0 && <span className="home-section-count">{openPolls.length}</span>}</h2>
             {unansweredCount > 0 && <p className="home-poll-pending"><span aria-hidden="true"/>{t('응답할 투표')} {unansweredCount}</p>}
           </div>
           <Link to="/polls" className="home-more">{t('전체 보기')}<ChevronRight size={14}/></Link>
@@ -67,7 +67,7 @@ export function Home() {
               </span>
             </Link>;
           })}
-          {!openPolls.length && <div className="home-panel-empty"><Vote size={22}/><p>{t('진행 중인 투표가 없어요.')}</p></div>}
+          {!openPolls.length && <p className="home-empty-line">{t('진행 중인 투표가 없어요.')}</p>}
         </div>
       </section>
 
@@ -77,7 +77,7 @@ export function Home() {
           <div className="home-event-summary">
             <div className="home-event-date" aria-hidden="true"><span>{formatDate(next.date, {month:'short'})}</span><strong>{new Date(`${next.date}T12:00:00`).getDate()}</strong></div>
             <div className="home-event-summary-copy"><h3 className="home-event-title">{next.title}</h3>
-              <p className="home-event-time"><Clock3 size={14} aria-hidden="true"/>{formatDate(next.date)}<strong>{next.start}–{next.end}</strong></p>
+              <p className="home-event-time"><Clock3 size={14} aria-hidden="true"/><span className="sr-only">{formatDate(next.date)}</span><span aria-hidden="true">{formatDate(next.date, { weekday: 'short' })}</span><strong>{next.start}–{next.end}</strong></p>
             </div>
           </div>
           <div className="home-event-details">

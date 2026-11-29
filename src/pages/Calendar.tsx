@@ -1,11 +1,11 @@
 import { EventInvitePicker } from '../components/EventInvitePicker';
 import { useI18n } from "../lib/preferences";
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { CalendarDays, Cake, Check, ChevronRight, Clock3, Download, List, LoaderCircle, MapPin, Pencil, Plus, Share2, MessageSquare, Trophy, Trash2, UserPlus, Users, X } from 'lucide-react';
+import { CalendarDays, Cake, Check, ChevronRight, Clock3, Download, List, LoaderCircle, MapPin, Pencil, Plus, Save, Share2, MessageSquare, Trophy, Trash2, UserPlus, Users, X } from 'lucide-react';
 import { useApp } from '../lib/store';
-import type { MoimEvent } from '../lib/types';
-import { errorMessage, formatDate, localDate, memberName, today, uid } from '../lib/utils';
+import type { MoimEvent, Rsvp } from '../lib/types';
+import { errorMessage, formatDate, localDate, today, uid } from '../lib/utils';
 import { birthdaysInMonth, birthdaysOnDate } from '../lib/birthdays';
 import { getHoliday } from '../lib/holidays';
 import { Avatar, Badge, Button, EmptyState, Field, IconButton, Modal, PageHeader, useToast } from '../components/ui';
@@ -17,7 +17,6 @@ import { MapLinks } from '../components/MapLinks';
 import { GoogleCalendarInvite } from '../components/GoogleCalendarInvite';
 import { KakaoCalendarButton } from '../components/KakaoCalendar';
 import { CalendarConnectionButton } from '../components/CalendarConnectionButton';
-import { VenueBallot } from '../components/VenueBallot';
 import { MvpVoting } from '../components/MvpVoting';
 import { calendarSignature } from '../lib/google-calendar';
 import { MonthGrid, MonthNavigation } from './ScheduleGrid';
@@ -135,7 +134,7 @@ export function Calendar() {
         return () => media.removeEventListener('change', resize);
     }, []);
     const agenda = <><div className="section-head"><h2>{selectedDate ? formatDate(selectedDate) : t("{0}의 일정", { "0": formatDate(localDate(month), {month:"long"}) })}<span className="calendar-agenda-count">{visibleEvents.length}</span></h2>{selectedDate && <Button variant="ghost" size="sm" onClick={clearDate}>{t("전체 보기")}</Button>}</div>{selectedDate && getHoliday(selectedDate) && <p className="calendar-selected-holiday">{t(getHoliday(selectedDate) || "")}</p>}
-        {visibleEvents.length ? <div className="calendar-agenda-list">{visibleEvents.map(event => { const summary = attendance.get(event.id); const past = eventHasEnded(event, app.now); return <button className={`card event-agenda-card${past ? ' is-past' : ''}`} key={event.id} onClick={() => openDetail(event)}><div className="event-agenda-date"><span>{formatDate(event.date, {month:"short"})}</span><strong>{new Date(`${event.date}T12:00:00`).getDate()}</strong><small>{formatDate(event.date, { weekday: 'short' })}</small></div><div className="event-agenda-info"><div className="event-agenda-tags">{past ? <Badge tone="gray">{t("지난 모임")}</Badge> : summary?.ownGoing ? <Badge tone="green">{t("참여 예정")}</Badge> : event.pollId ? <Badge tone="blue">{t("투표로 확정")}</Badge> : <Badge tone="gray">{t("모임 일정")}</Badge>}</div><h3>{event.title}</h3><p><Clock3 size={13}/>{event.start}–{event.end}</p><p><MapPin size={13}/>{event.location || t("장소 추후 안내")}</p><div className="event-agenda-attendees"><Users size={13}/><span>{summary?.count ?? 0}{t("명 참여")}</span><ChevronRight size={15}/></div></div></button>; })}</div> : birthdayPeople.length > 0 && selectedDate ? null : <div className="card calendar-agenda-empty"><EmptyState icon={CalendarDays} title={selectedDate ? t("등록된 일정이 없어요") : t("이번 달 일정이 없어요")} action={app.isAdmin ? <Button variant="secondary" size="sm" icon={Plus} onClick={() => setEditing('new')}>{t("일정 추가")}</Button> : undefined}/></div>}
+        {visibleEvents.length ? <div className="calendar-agenda-list">{visibleEvents.map(event => { const summary = attendance.get(event.id); const past = eventHasEnded(event, app.now); return <button className={`card event-agenda-card${past ? ' is-past' : ''}`} key={event.id} onClick={() => openDetail(event)}><div className="event-agenda-date"><span>{formatDate(event.date, {month:"short"})}</span><strong>{new Date(`${event.date}T12:00:00`).getDate()}</strong><small>{formatDate(event.date, { weekday: 'short' })}</small></div><div className="event-agenda-info"><div className="event-agenda-tags">{past ? <Badge tone="gray">{t("지난 모임")}</Badge> : summary?.ownGoing ? <Badge tone="green">{t("참여 예정")}</Badge> : <Badge tone="gray">{t("모임 일정")}</Badge>}</div><h3>{event.title}</h3><p><Clock3 size={13}/>{event.start}–{event.end}</p><p><MapPin size={13}/>{event.location || t("장소 추후 안내")}</p><div className="event-agenda-attendees"><Users size={13}/><span>{summary?.count ?? 0}{t("명 참여")}</span><ChevronRight size={15}/></div></div></button>; })}</div> : birthdayPeople.length > 0 && selectedDate ? null : <div className="card calendar-agenda-empty"><EmptyState icon={CalendarDays} title={selectedDate ? t("등록된 일정이 없어요") : t("이번 달 일정이 없어요")} action={app.isAdmin ? <Button variant="secondary" size="sm" icon={Plus} onClick={() => setEditing('new')}>{t("일정 추가")}</Button> : undefined}/></div>}
         {birthdayPeople.length > 0 && <section className="card calendar-birthdays" aria-label={t("생일 일정")}><h3><Cake size={17}/>{selectedDate ? t("생일") : t("{0} 생일", { "0": formatDate(localDate(month), {month:"long"}) })}</h3>{birthdayPeople.map(({ member, date }) => <button key={member.id} className="calendar-birthday-row" onClick={() => { setSelectedDate(date); const next = new URLSearchParams(params); next.set('date', date); next.delete('event'); setParams(next); }}><Avatar member={member} size={31}/><strong>{member.name}</strong><span>{formatDate(date, { month: 'long', day: 'numeric' })}</span></button>)}</section>}
 
 
@@ -185,24 +184,18 @@ function EventDetail({ event, onClose, onMvp, onEdit, onDelete }: {
     const { t } = useI18n();
     const app = useApp();
     const toast = useToast();
-    const [busy, setBusy] = useState<'going' | 'notGoing' | null>(null);
     const [calendarOpen, setCalendarOpen] = useState(false);
     const [shareOpen, setShareOpen] = useState(false);
     const [smsOpen, setSmsOpen] = useState(false);
+    const [locationOpen, setLocationOpen] = useState(false);
+    const [attendeeOpen, setAttendeeOpen] = useState(false);
     const rsvps = app.rsvps.filter(rsvp => rsvp.eventId === event.id);
     const own = rsvps.find(rsvp => rsvp.memberId === app.user?.id);
     const going = rsvps.filter(rsvp => rsvp.status === 'going');
-    const notGoing = rsvps.filter(rsvp => rsvp.status === 'notGoing');
-    const save = async (status: 'going' | 'notGoing') => { setBusy(status); try {
-        await app.saveRsvp(event.id, status);
-        toast(status === 'going' ? '참여 의사를 전달했어요.' : '불참 의사를 전달했어요.');
-    }
-    catch (error) {
-        toast(errorMessage(error), 'error');
-    }
-    finally {
-        setBusy(null);
-    } };
+    const responders = new Set(rsvps.map(rsvp => rsvp.memberId));
+    const availableMembers = app.isAdmin ? app.members.filter(member =>
+        member.status === 'active' && !member.removedAt && !responders.has(member.id),
+    ) : [];
     if (smsOpen)
         return <Suspense fallback={<Modal title={t("일정 문자 알림")} onClose={() => setSmsOpen(false)}><LoaderCircle className="spin" size={20} role="status" aria-label={t("불러오는 중")}/></Modal>}>
             <EventSms event={event} onClose={() => setSmsOpen(false)}/>
@@ -211,18 +204,161 @@ function EventDetail({ event, onClose, onMvp, onEdit, onDelete }: {
         return <InviteShare event={event} onClose={() => setShareOpen(false)}/>;
     if (calendarOpen)
         return <GoogleCalendarInvite event={event} onClose={() => setCalendarOpen(false)}/>;
-    return <Modal title={event.title} onClose={onClose} headerActions={<IconButton className="event-mvp-shortcut" label={t("MVP 투표 바로가기")} icon={Trophy} onClick={onMvp}/>} footer={<div className="event-detail-footer"><div>{app.isAdmin && <><IconButton label={t("일정 수정")} icon={Pencil} onClick={onEdit}/><IconButton label={t("일정 삭제")} icon={Trash2} onClick={onDelete}/><IconButton label={t("문자 알림")} icon={MessageSquare} onClick={() => setSmsOpen(true)}/></>}<IconButton label={t("일정 공유")} icon={Share2} onClick={() => setShareOpen(true)}/><IconButton label={t("캘린더 파일 저장")} icon={Download} onClick={() => void downloadEvent(event).catch(error=>toast(errorMessage(error), 'error'))}/></div><Button icon={X} iconOnly variant="secondary" onClick={onClose}>{t("닫기")}</Button></div>}>
-    <div className="event-detail-date"><div className="event-date-icon"><CalendarDays size={24}/></div><div><strong>{formatDate(event.date, { year: 'numeric', month: 'long', day: 'numeric', weekday: 'short' })}</strong><p>{event.start}–{event.end}{getHoliday(event.date) && <span className="event-holiday">{t(getHoliday(event.date) || "")}</span>}</p></div>{event.pollId && <Badge tone="blue">{t("투표로 확정")}</Badge>}</div>
-    <div className="event-location"><MapPin size={19}/><span>{event.location || t("장소 추후 안내")}</span></div>{event.location && <MapLinks location={event.location}/>}
+    return <><Modal title={event.title} onClose={onClose} headerActions={<IconButton className="event-mvp-shortcut" label={t("MVP 투표 바로가기")} icon={Trophy} onClick={onMvp}/>} footer={<div className="event-detail-footer"><div>{app.isAdmin && <><IconButton label={t("일정 수정")} icon={Pencil} onClick={onEdit}/><IconButton label={t("일정 삭제")} icon={Trash2} onClick={onDelete}/><IconButton label={t("문자 알림")} icon={MessageSquare} onClick={() => setSmsOpen(true)}/></>}<IconButton label={t("일정 공유")} icon={Share2} onClick={() => setShareOpen(true)}/><IconButton label={t("캘린더 파일 저장")} icon={Download} onClick={() => void downloadEvent(event).catch(error=>toast(errorMessage(error), 'error'))}/></div><Button icon={X} iconOnly variant="secondary" onClick={onClose}>{t("닫기")}</Button></div>}>
+    <div className="event-detail-date"><div className="event-date-icon"><CalendarDays size={24}/></div><div><strong>{formatDate(event.date, { year: 'numeric', month: 'long', day: 'numeric', weekday: 'short' })}</strong><p>{event.start}–{event.end}{getHoliday(event.date) && <span className="event-holiday">{t(getHoliday(event.date) || "")}</span>}</p></div></div>
+    <div className="event-location">
+      <MapPin size={19} aria-hidden="true"/><span>{event.location || t("장소 추후 안내")}</span>
+      <div className="event-location-actions">
+        {event.location && <MapLinks location={event.location}/>}
+        {app.isAdmin && <IconButton label={t("일정 장소 수정")} icon={Pencil} onClick={() => setLocationOpen(true)}/>}
+      </div>
+    </div>
     {event.description && <p className="event-description">{event.description}</p>}
-    {!!event.invitedMemberIds?.length && <details className="event-invited"><summary><UserPlus size={17}/>{t('초대 멤버')}<span>{event.invitedMemberIds.length}</span><ChevronRight size={15}/></summary><div className="event-invited-list">{app.members.filter(member=>member.status==='active'&&event.invitedMemberIds?.includes(member.id)).map(member=><span key={member.id}><Avatar member={member} size={25}/>{member.name}</span>)}</div></details>}
-    <div className="event-rsvp"><h3>{t("참석 여부")}</h3><div className="event-rsvp-buttons"><Button variant={own?.status === 'going' ? 'primary' : 'secondary'} icon={Check} loading={busy === 'going'} disabled={!app.canParticipate || (busy !== null && busy !== 'going')} aria-pressed={own?.status === 'going'} onClick={() => save('going')}>{t("참여해요")}</Button><Button variant={own?.status === 'notGoing' ? 'primary' : 'secondary'} icon={X} loading={busy === 'notGoing'} disabled={!app.canParticipate || (busy !== null && busy !== 'notGoing')} aria-pressed={own?.status === 'notGoing'} onClick={() => save('notGoing')}>{t("어려워요")}</Button></div>{own && <p className="muted">{own.status === 'going' ? t("참여 예정으로 등록했어요.") : t("불참으로 등록했어요.")}</p>}</div>
+    <EventRsvp key={`${event.id}:${app.user?.id}`} eventId={event.id} status={own?.status}/>
     <div className="event-calendar-connections">{app.isAdmin && <CalendarConnectionButton provider="google" state={event.calendarLink ? event.calendarLink.signature !== calendarSignature(event, event.calendarLink.attendeeIds) ? 'changed' : 'connected' : undefined} onClick={() => setCalendarOpen(true)}/>}<KakaoCalendarButton event={event}/></div>
-    <div className="event-people"><h3>{t("참여 예정")}<span>{going.length}{t("명")}</span></h3>{going.length ? <div className="event-people-list">{going.map(rsvp => <div key={rsvp.id}><Avatar member={app.members.find(m => m.id === rsvp.memberId)} name={memberName(app.members, rsvp.memberId)} size={34}/><span>{memberName(app.members, rsvp.memberId)}</span></div>)}</div> : <p className="muted">{t("첫 참여자가 되어 주세요.")}</p>}{notGoing.length > 0 && <details className="event-declined"><summary>{t("불참 {0}명", {"0":notGoing.length})}</summary><p>{notGoing.map(rsvp => memberName(app.members, rsvp.memberId)).join(', ')}</p></details>}</div>
-    <VenueBallot event={event}/>
+    <section className="event-people" aria-label={t("참석 멤버")}>
+      <div className="event-people-heading">
+        <h3>{t("참석 멤버")}<span>{going.length}{t("명")}</span></h3>
+        {app.isAdmin && availableMembers.length > 0 && <IconButton label={t("참석 멤버 추가")} icon={UserPlus} onClick={() => setAttendeeOpen(true)}/>}
+      </div>
+      {!!going.length && <div className="event-people-list">{going.map(rsvp => {
+          const member = app.members.find(item => item.id === rsvp.memberId);
+          const name = member?.name ?? t("멤버");
+          return <div key={rsvp.id}><Avatar member={member} name={name} size={34}/><span>{name}</span></div>;
+      })}</div>}
+    </section>
     <MvpVoting event={event}/>
-  </Modal>;
+  </Modal>
+  {app.isAdmin && locationOpen && <EventLocationEditor key={event.id} event={event} onClose={() => setLocationOpen(false)}/>}
+  {app.isAdmin && attendeeOpen && <EventAttendeePicker key={event.id} eventId={event.id} members={availableMembers} onClose={() => setAttendeeOpen(false)}/>}
+  </>;
 }
+
+function EventRsvp({ eventId, status }: { eventId: string; status?: Rsvp['status'] }) {
+    const { t } = useI18n();
+    const app = useApp();
+    const toast = useToast();
+    const [editing, setEditing] = useState(false);
+    const [saving, setSaving] = useState<Rsvp['status'] | null>(null);
+    const editButton = useRef<HTMLButtonElement>(null);
+    const choices = useRef<HTMLDivElement>(null);
+    const returnFocus = useRef(false);
+    const choicesId = useId();
+    const showChoices = !status || (app.canParticipate && (editing || saving !== null));
+    useEffect(() => {
+        if (showChoices || !returnFocus.current) return;
+        if (document.activeElement === document.body) editButton.current?.focus({ preventScroll: true });
+        returnFocus.current = false;
+    }, [showChoices]);
+
+    async function choose(next: Rsvp['status']) {
+        if (!app.canParticipate || saving) return;
+        const focusedChoice = choices.current?.contains(document.activeElement) ?? false;
+        setSaving(next);
+        try {
+            if (next !== status) {
+                await app.saveRsvp(eventId, next);
+                toast(next === 'going' ? '참여 의사를 전달했어요.' : '불참 의사를 전달했어요.');
+            }
+            returnFocus.current = focusedChoice;
+            setEditing(false);
+        } catch (error) {
+            toast(errorMessage(error), 'error');
+        } finally {
+            setSaving(null);
+        }
+    }
+
+    return <section className={`event-rsvp${status ? ' is-answered' : ''}`} aria-label={t("참석 여부")}>
+      {status ? <div className="event-rsvp-summary">
+        <h3>{t("참석 여부")}</h3>
+        <span className={`event-rsvp-status${status === 'going' ? ' is-going' : ''}`}>
+          {status === 'going' ? <Check size={15} aria-hidden="true"/> : <X size={15} aria-hidden="true"/>}
+          {t(status === 'going' ? "참여 예정" : "불참")}
+        </span>
+        {app.canParticipate && <button ref={editButton} type="button" className="icon-button" aria-label={t("참석 여부 변경")} title={t("참석 여부 변경")} aria-expanded={showChoices} aria-controls={choicesId} disabled={saving !== null} onClick={() => setEditing(value => !value)}><Pencil size={17} aria-hidden="true"/></button>}
+      </div> : <h3>{t("참석 여부")}</h3>}
+      <div id={choicesId} ref={choices} hidden={!showChoices}>
+        {showChoices && <div className="event-rsvp-buttons">
+          <Button variant={status === 'notGoing' ? 'secondary' : 'primary'} icon={Check} loading={saving === 'going'} disabled={!app.canParticipate || saving !== null} aria-pressed={status === 'going'} onClick={() => void choose('going')}>{t("참여해요")}</Button>
+          <Button variant={status === 'notGoing' ? 'primary' : 'secondary'} icon={X} loading={saving === 'notGoing'} disabled={!app.canParticipate || saving !== null} aria-pressed={status === 'notGoing'} onClick={() => void choose('notGoing')}>{t("어려워요")}</Button>
+        </div>}
+      </div>
+    </section>;
+}
+
+function EventLocationEditor({ event, onClose }: { event: MoimEvent; onClose: () => void }) {
+    const { t } = useI18n();
+    const app = useApp();
+    const toast = useToast();
+    const [location, setLocation] = useState(event.location);
+    const [saving, setSaving] = useState(false);
+    const original = useRef(event.location);
+    const changed = location.trim() !== original.current;
+    const draft = useDraftClose(changed, saving, onClose);
+    const formId = useId();
+
+    return <><Modal title={t("일정 장소 수정")} onClose={draft.close} busy={saving} footer={
+      <Button type="submit" form={formId} iconOnly icon={Save} loading={saving} disabled={!changed || !location.trim()}>{t("저장")}</Button>
+    }>
+      <form id={formId} className="stack" onSubmit={async submit => {
+          submit.preventDefault();
+          if (saving || !changed || !location.trim()) return;
+          setSaving(true);
+          try {
+              await app.updateEventLocation(event.id, location);
+              toast('장소를 수정했어요.');
+              onClose();
+          } catch (error) {
+              toast(errorMessage(error), 'error');
+          } finally {
+              setSaving(false);
+          }
+      }}>
+        <PlacePicker value={location} onChange={setLocation} disabled={saving}/>
+        <AddressField includePlaceName label={t("장소")} value={location} onChange={setLocation} maxLength={500} placeholder={t("장소 이름 또는 주소")} required disabled={saving}/>
+      </form>
+    </Modal>{draft.confirmation}</>;
+}
+
+function EventAttendeePicker({ eventId, members, onClose }: {
+    eventId: string;
+    members: ReturnType<typeof useApp>['members'];
+    onClose: () => void;
+}) {
+    const { t } = useI18n();
+    const app = useApp();
+    const toast = useToast();
+    const [memberId, setMemberId] = useState('');
+    const [saving, setSaving] = useState(false);
+    const available = members.some(member => member.id === memberId);
+    const formId = useId();
+
+    return <Modal title={t("참석 멤버 추가")} onClose={onClose} busy={saving} footer={
+      <Button type="submit" form={formId} icon={UserPlus} disabled={!available} loading={saving}>{t("추가")}</Button>
+    }>
+      {members.length > 0 ? <form id={formId} onSubmit={async submit => {
+          submit.preventDefault();
+          if (saving || !available) return;
+          setSaving(true);
+          try {
+              await app.addEventAttendee(eventId, memberId);
+              toast('참석 멤버를 추가했어요.');
+              onClose();
+          } catch (error) {
+              toast(errorMessage(error), 'error');
+          } finally {
+              setSaving(false);
+          }
+      }}>
+        <Field label={t("멤버 선택")}><select value={available ? memberId : ''} required disabled={saving} onChange={change => setMemberId(change.target.value)}>
+          <option value="">{t("멤버 선택")}</option>
+          {members.slice().sort((a, b) => a.name.localeCompare(b.name, 'ko')).map(member => <option key={member.id} value={member.id}>{member.name}</option>)}
+        </select></Field>
+      </form> : <p className="muted">{t("추가할 멤버가 없어요.")}</p>}
+    </Modal>;
+}
+
 function EventEditor({ event, initialDate, onClose, onSaved }: {
     event?: MoimEvent;
     initialDate: string;

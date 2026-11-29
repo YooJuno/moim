@@ -90,3 +90,20 @@
 }
 
 .calendar-page .calendar-birthdays h3 > svg { color: var(--calendar-birthday-color); }
+
+.event-location-actions { display: flex; align-items: center; gap: 4px; margin-left: auto; }
+.event-location-actions .map-links { margin-top: 0; }
+.event-location-actions > .icon-button { flex-shrink: 0; }
+.event-location > span { min-width: 0; overflow-wrap: anywhere; }
+.event-people-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.event-people-heading h3 { display: flex; align-items: center; gap: 7px; margin: 0; }
+.event-people-heading h3 > span { font-size: 12px; color: var(--text-6b7684); }
+.event-people-heading > .icon-button { width: 44px; height: 44px; }
+.event-people-heading + .event-people-list { margin-top: 10px; }
+.event-rsvp.is-answered { margin: 16px 0; padding: 2px 8px 2px 12px; }
+.event-rsvp-summary { display: flex; align-items: center; gap: 9px; min-height: 44px; }
+.event-rsvp .event-rsvp-summary h3 { margin: 0; font-size: 13px; }
+.event-rsvp-summary > .icon-button { margin-left: auto; width: 44px; height: 44px; flex-shrink: 0; }
+.event-rsvp-status { display: inline-flex; align-items: center; gap: 4px; padding: 3px 7px; border-radius: 6px; background: var(--surface-f2f4f6); color: var(--text-4e5968); font-size: 12px; font-weight: 600; }
+.event-rsvp-status.is-going { background: var(--surface-edf3ff); color: var(--blue-text); }
+.event-rsvp.is-answered .event-rsvp-buttons { padding: 3px 4px 10px 0; }

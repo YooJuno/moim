@@ -52,5 +52,7 @@ export interface AppContextValue extends AppData {
   saveBallotResponse: (ballotId: string, optionId: string) => Promise<void>; confirmVenue: (ballotId: string, optionId: string) => Promise<void>;
   saveCalendarLink: (eventId: string, link: CalendarLink) => Promise<void>;
   saveEvent: (event: MoimEvent, editing?: boolean) => Promise<void>; deleteEvent: (id: string) => Promise<void>; saveRsvp: (eventId: string, status: Rsvp['status']) => Promise<void>;
+  updateEventLocation: (eventId: string, location: string) => Promise<void>;
+  addEventAttendee: (eventId: string, memberId: string) => Promise<void>;
   uploadImages: (files: File[]) => Promise<string[]>; resetDemo: () => void;
 }

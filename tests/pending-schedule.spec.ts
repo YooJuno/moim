@@ -56,15 +56,16 @@ for(const viewport of [{name:'desktop',width:1440,height:1000},{name:'mobile',wi
       expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
     });
 
-    test('calendar participation, venue and currently open MVP voting stay disabled even with an existing RSVP',async({page})=>{
+    test('calendar attendance, location and MVP stay read-only even with an existing RSVP',async({page})=>{
       const before=await groupRecords(page);const externalWrites:string[]=[];
       page.on('request',request=>{if(request.method()==='POST'&&/solapi|\/notifications\/sms\/|googleapis\.com\/calendar/.test(request.url()))externalWrites.push(request.url());});
       await page.goto('/calendar?event=event-coffee&create=1');
       const dialog=page.getByRole('dialog');
       await expect(dialog).toHaveAccessibleName('커피 한 잔, 함께해요');
-      await expect(dialog.getByRole('button',{name:'참여해요',exact:true})).toBeDisabled();
-      await expect(dialog.getByRole('button',{name:'어려워요',exact:true})).toBeDisabled();
-      for(const name of ['일정 수정','일정 삭제','문자 알림','Google 캘린더'])await expect(dialog.getByRole('button',{name,exact:true})).toHaveCount(0);
+      const rsvp = dialog.getByRole('region',{name:'참석 여부',exact:true});
+      await expect(rsvp).toContainText('참여 예정');
+      await expect(rsvp.getByRole('button')).toHaveCount(0);
+      for(const name of ['일정 수정','일정 삭제','문자 알림','Google 캘린더','일정 장소 수정','참석 멤버 추가'])await expect(dialog.getByRole('button',{name,exact:true})).toHaveCount(0);
       await expect(page.getByRole('button',{name:'일정 만들기',exact:true})).toHaveCount(0);
       const mvp=dialog.getByRole('region',{name:'MVP 투표',exact:true});
       await expect(mvp).toContainText('투표 중');
@@ -72,16 +73,11 @@ for(const viewport of [{name:'desktop',width:1440,height:1000},{name:'mobile',wi
       for(const candidate of await mvp.locator('.mvp-candidate').all())await expect(candidate).toBeDisabled();
       await expect(mvp.getByRole('button',{name:/^투표(하기| 변경)$/})).toHaveCount(0);
       await expect(page.locator('.mvp-alert')).toHaveCount(0);
-      const venue=dialog.getByRole('region',{name:'장소 투표',exact:true});
-      await expect(venue.getByRole('radio')).toHaveCount(2);
-      for(const option of await venue.getByRole('radio').all())await expect(option).toBeDisabled();
-      for(const name of ['투표하기','투표 변경','후보 수정','장소 확정','장소 투표 삭제'])await expect(venue.getByRole('button',{name,exact:true})).toHaveCount(0);
-      await dialog.getByRole('button',{name:'지도 보기',exact:true}).click();
-      let chooser=page.getByRole('dialog',{name:'지도 앱 선택',exact:true});
+      await expect(dialog.getByRole('region',{name:'장소 투표',exact:true})).toHaveCount(0);
+      await dialog.getByRole('button',{name:'지도·길찾기',exact:true}).click();
+      const chooser=page.getByRole('dialog',{name:'지도 앱 선택',exact:true});
       await expect(chooser.getByRole('link',{name:'네이버지도',exact:true})).toHaveAttribute('href',/^https:\/\/map\.naver\.com\/p\/search\//);
-      await chooser.getByRole('button',{name:'닫기',exact:true}).click();
-      await dialog.getByRole('button',{name:'길찾기',exact:true}).click();
-      chooser=page.getByRole('dialog',{name:'길찾기 앱 선택',exact:true});
+      await chooser.getByRole('button',{name:'길찾기',exact:true}).click();
       await expect(chooser.getByRole('link',{name:'네이버지도',exact:true})).toHaveAttribute('target','_blank');
       await chooser.getByRole('button',{name:'닫기',exact:true}).click();
       await dialog.getByRole('button',{name:'닫기',exact:true}).last().click();
@@ -106,14 +102,12 @@ for(const viewport of [{name:'desktop',width:1440,height:1000},{name:'mobile',wi
       await page.goto('/places');
       await expect(page.getByRole('button',{name:'장소 관리',exact:true})).toHaveCount(0);
       const place=page.locator('.place-directory-card').first();await expect(place.getByRole('heading')).toBeVisible();
-      await place.getByRole('button',{name:'지도 보기',exact:true}).click();
-      let chooser=page.getByRole('dialog',{name:'지도 앱 선택',exact:true});
+      await place.getByRole('button',{name:'지도·길찾기',exact:true}).click();
+      const chooser=page.getByRole('dialog',{name:'지도 앱 선택',exact:true});
       const map=chooser.getByRole('link',{name:'네이버지도',exact:true});
       await expect(map).toHaveAttribute('target','_blank');await expect(map).toHaveAttribute('rel',/noopener/);
       expect(new URL((await map.getAttribute('href'))!).pathname.slice('/p/search/'.length)).toBeTruthy();
-      await chooser.getByRole('button',{name:'닫기',exact:true}).click();
-      await place.getByRole('button',{name:'길찾기',exact:true}).click();
-      chooser=page.getByRole('dialog',{name:'길찾기 앱 선택',exact:true});
+      await chooser.getByRole('button',{name:'길찾기',exact:true}).click();
       expect(new URL((await chooser.getByRole('link',{name:'Google 지도',exact:true}).getAttribute('href'))!).searchParams.get('destination')).toBeTruthy();
       await chooser.getByRole('button',{name:'닫기',exact:true}).click();
       await page.goto('/settings');await expect(page).not.toHaveURL(/\/settings$/);

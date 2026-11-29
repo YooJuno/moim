@@ -189,18 +189,16 @@ test('a shared link requires login and complete signup, then joins without appro
   }
 });
 
-test('open poll, event, venue and ledger editors cannot recreate records deleted in another session', async ({ page }) => {
+test('open poll, event and ledger editors cannot recreate records deleted in another session', async ({ page }) => {
   const now = new Date().toISOString();
   const day = new Date(); day.setDate(day.getDate() + 4);
   const date = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`;
-  const pollId = 'deleted-editor-poll'; const eventId = 'deleted-editor-event'; const venueEventId = 'deleted-editor-venue-event'; const ballotId = `${venueEventId}-venue`; const entryId = 'deleted-editor-ledger';
+  const pollId = 'deleted-editor-poll'; const eventId = 'deleted-editor-event'; const entryId = 'deleted-editor-ledger';
   await environment.withSecurityRulesDisabled(async context => {
     const { setDoc, Timestamp } = await import('firebase/firestore'); const db = context.firestore();
     const slots = [{ id: 'editor-slot', date, start: '18:00', end: '19:00' }];
     await setDoc(doc(db, 'polls', pollId), { id: pollId, title: '삭제 중 투표 편집', description: '', slots, slotIds: slots.map(slot => slot.id), deadline: null, deadlineAt: null, status: 'open', creatorId: leaderId, createdAt: now, updatedAt: now, slotMinutes: 60 });
-    for (const [id, title] of [[eventId, '삭제 중 일정 편집'], [venueEventId, '장소 투표 편집 일정']]) await setDoc(doc(db, 'events', id), { id, title, description: '', date, start: '18:00', end: '19:00', endAt: Timestamp.fromDate(new Date(`${date}T19:00:00+09:00`)), location: '서울 중랑구', creatorId: leaderId, createdAt: now });
-    const options = [{ id: 'venue-one', label: '식당 하나' }, { id: 'venue-two', label: '식당 둘' }];
-    await setDoc(doc(db, 'ballots', ballotId), { id: ballotId, eventId: venueEventId, kind: 'venue', title: '장소 투표', options, optionIds: options.map(option => option.id), status: 'open', creatorId: leaderId, createdAt: now, updatedAt: now });
+    await setDoc(doc(db, 'events', eventId), { id: eventId, title: '삭제 중 일정 편집', description: '', date, start: '18:00', end: '19:00', endAt: Timestamp.fromDate(new Date(`${date}T19:00:00+09:00`)), location: '서울 중랑구', creatorId: leaderId, createdAt: now });
     await setDoc(doc(db, 'ledger', entryId), { id: entryId, type: 'income', category: '회비', amount: 20000, date, description: '삭제 중 회계 편집', creatorId: leaderId, createdAt: now, updatedAt: now });
   });
   const remove = async (collection: string, id: string) => environment.withSecurityRulesDisabled(async context => { const { deleteDoc } = await import('firebase/firestore'); await deleteDoc(doc(context.firestore(), collection, id)); });
@@ -220,13 +218,6 @@ test('open poll, event, venue and ledger editors cannot recreate records deleted
   await page.getByRole('dialog').getByRole('button', { name: '수정하기', exact: true }).click();
   await expect(page.getByText('이미 삭제된 일정이에요. 캘린더에서 다시 확인해 주세요.', { exact: true })).toBeVisible();
 
-  await page.goto(`/calendar?event=${venueEventId}`);
-  await page.locator('.venue-ballot').getByRole('button', { name: '후보 수정', exact: true }).click();
-  await remove('ballots', ballotId);
-  await expect(page.locator('.venue-ballot').getByRole('radio')).toHaveCount(0);
-  await page.getByRole('dialog').last().getByRole('button', { name: '저장', exact: true }).click();
-  await expect(page.getByText('이미 삭제된 장소 투표예요. 일정에서 다시 확인해 주세요.', { exact: true })).toBeVisible();
-
   await page.goto('/ledger');
   await page.locator('.ledger-all-months').click();
   await page.getByRole('button', { name: '삭제 중 회계 편집 수정', exact: true }).click();
@@ -234,7 +225,7 @@ test('open poll, event, venue and ledger editors cannot recreate records deleted
   await expect(page.locator('.ledger-row').filter({ hasText: '삭제 중 회계 편집' })).toHaveCount(0);
   await page.getByRole('dialog').getByRole('button', { name: '저장', exact: true }).click();
   await expect(page.getByText('이미 삭제된 회계 내역이에요. 목록에서 다시 확인해 주세요.', { exact: true })).toBeVisible();
-  await environment.withSecurityRulesDisabled(async context => { for (const [collection, id] of [['polls', pollId], ['events', eventId], ['ballots', ballotId], ['ledger', entryId]]) expect((await getDoc(doc(context.firestore(), collection, id))).exists()).toBe(false); });
+  await environment.withSecurityRulesDisabled(async context => { for (const [collection, id] of [['polls', pollId], ['events', eventId], ['ledger', entryId]]) expect((await getDoc(doc(context.firestore(), collection, id))).exists()).toBe(false); });
 });
 
 test('bank import uses the real Firestore transaction and preserves concurrent duplicate records',async({page})=>{
@@ -518,8 +509,7 @@ test('real Firebase provider saves and edits posts and polls, closes, reopens an
     expect(saved.calendarLink).toEqual(calendarLink);expect(saved.pollId).toBe(pollId);
   });
   // A second confirmation must not reuse the old attendance, MVP or calendar connection.
-  await dialog.getByRole('button',{name:'참여해요',exact:true}).click();
-  await expect(dialog.getByText('참여 예정으로 등록했어요.',{exact:false})).toBeVisible();
+  await expect(dialog.getByRole('region',{name:'참석 여부',exact:true})).toContainText('참여 예정');
   await environment.withSecurityRulesDisabled(async context=>{const {setDoc}=await import('firebase/firestore');await setDoc(doc(context.firestore(),'mvpVotes',`${confirmedEventId}_${leaderId}`),{id:`${confirmedEventId}_${leaderId}`,eventId:confirmedEventId,memberId:leaderId,candidateId:leaderId,updatedAt:new Date().toISOString()});});
   await dialog.getByRole('button',{name:'일정 삭제',exact:true}).click();
   await page.getByRole('button',{name:'삭제하기',exact:true}).click();
@@ -645,4 +635,53 @@ test('an administrator removes a real member and logging in again cannot restore
  await login(page,leaderEmail);await page.goto('/members');const row=page.locator('.member-row').filter({hasText:'삭제 검증 멤버'});await row.getByRole('button',{name:'삭제 검증 멤버 관리',exact:true}).click();const dialog=page.getByRole('dialog');await dialog.getByRole('button',{name:'멤버 삭제',exact:true}).click();await dialog.getByRole('button',{name:'삭제',exact:true}).click();await expect(row).toHaveCount(0);
  await environment.withSecurityRulesDisabled(async context=>{const db=context.firestore();expect((await getDoc(doc(db,'members',id))).data()).toMatchObject({status:'rejected',role:'member',canCreatePoll:false,removedBy:leaderId});expect((await getDoc(doc(db,'profiles',id))).data()).toEqual({id,phone:'',area:''});});
  await login(page,email);await expect(page.getByRole('heading',{name:'가입 승인 거절',exact:true})).toBeVisible();await expect(page.locator('.topbar')).toHaveCount(0);await page.reload();await expect(page.getByRole('heading',{name:'가입 승인 거절',exact:true})).toBeVisible();
+});
+
+test('the location editor preserves concurrent event fields and leaders can record a new attendee', async ({ page }) => {
+  const eventId = 'event-detail-edits';
+  const targetId = 'manual-attendance-fixture';
+  const now = new Date().toISOString();
+  await environment.withSecurityRulesDisabled(async context => {
+    const db = context.firestore();
+    const { Timestamp } = await import('firebase/firestore');
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'members', targetId), {
+      id: targetId, name: '참석자 검증', email: 'attendee@example.test', role: 'member', status: 'active',
+      canCreatePoll: false, joinedAt: now,
+    });
+    batch.set(doc(db, 'events', eventId), {
+      id: eventId, title: '일정 상세 검증', description: '저장 전 내용', date: '2026-12-13', start: '13:00', end: '15:00',
+      location: '서울 중랑구', creatorId: leaderId, createdAt: now,
+      endAt: Timestamp.fromDate(new Date('2026-12-13T15:00:00+09:00')),
+    });
+    await batch.commit();
+  });
+  await login(page, leaderEmail);
+  await page.goto(`/calendar?event=${eventId}`);
+  const event = page.getByRole('dialog', { name: '일정 상세 검증', exact: true });
+  await event.getByRole('button', { name: '일정 장소 수정', exact: true }).click();
+  const editor = page.getByRole('dialog', { name: '일정 장소 수정', exact: true });
+  await editor.getByRole('textbox', { name: '장소', exact: true }).fill('서울 동대문구 이문로 107');
+  await environment.withSecurityRulesDisabled(async context => {
+    await updateDoc(doc(context.firestore(), 'events', eventId), { description: '동시에 변경된 내용' });
+  });
+  await editor.getByRole('button', { name: '저장', exact: true }).click();
+  await expect(editor).toHaveCount(0);
+  await expect(event.locator('.event-location')).toContainText('서울 동대문구 이문로 107');
+  await expect(event.getByText('동시에 변경된 내용')).toBeVisible();
+
+  await event.getByRole('button', { name: '참석 멤버 추가', exact: true }).click();
+  const picker = page.getByRole('dialog', { name: '참석 멤버 추가', exact: true });
+  await picker.getByRole('combobox', { name: '멤버 선택' }).selectOption(targetId);
+  await picker.getByRole('button', { name: '추가', exact: true }).click();
+  await expect(picker).toHaveCount(0);
+  await expect(event.getByRole('region', { name: '참석 멤버', exact: true })).toContainText('참석자 검증');
+  await environment.withSecurityRulesDisabled(async context => {
+    const db = context.firestore();
+    expect((await getDoc(doc(db, 'events', eventId))).data()).toMatchObject({
+      location: '서울 동대문구 이문로 107', description: '동시에 변경된 내용', creatorId: leaderId,
+    });
+    expect((await getDoc(doc(db, 'rsvps', `${eventId}_${targetId}`))).data()).toMatchObject({ status: 'going', memberId: targetId });
+    expect((await getDoc(doc(db, 'calendarSyncRequests', `${eventId}_${leaderId}`))).data()).toMatchObject({ status: 'pending', eventId });
+  });
 });

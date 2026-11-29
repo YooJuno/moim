@@ -80,10 +80,13 @@ test('shared times, day override, voting, editing, confirmation and RSVP retain 
   dialog = page.getByRole('dialog');
   await expect(dialog).toHaveAccessibleName('함께하는 11월 주말 · 장소 확정');
   await expect(dialog.getByText('서울숲 방문자센터')).toBeVisible();
-  await dialog.getByRole('button', { name: '참여해요' }).click();
-  await expect(dialog.getByText('참여 예정으로 등록했어요.', { exact: false })).toBeVisible();
-  await dialog.getByRole('button', { name: '어려워요' }).click();
-  await expect(dialog.getByText('불참으로 등록했어요.', { exact: false })).toBeVisible();
+  await expect(dialog.getByText('투표로 확정', { exact: true })).toHaveCount(0);
+  const rsvp = dialog.getByRole('region', { name: '참석 여부', exact: true });
+  await rsvp.getByRole('button', { name: '참여해요' }).click();
+  await expect(rsvp).toContainText('참여 예정');
+  await rsvp.getByRole('button', { name: '참석 여부 변경' }).click();
+  await rsvp.getByRole('button', { name: '어려워요' }).click();
+  await expect(rsvp).toContainText('불참');
   await dialog.getByRole('button', { name: '일정 삭제', exact: true }).click();
   await expect(page.getByRole('dialog')).toContainText('응답 기록은 보관돼요');
   await page.getByRole('button', { name: '삭제하기', exact: true }).click();
@@ -249,8 +252,10 @@ test('Google Calendar invitation preview selects attendees and sends nothing in 
 });
 
 test('Google Calendar link owned by another leader cannot be changed and unsafe links stay hidden', async ({ page }) => {
+  await page.goto('/profile');
+  await page.getByRole('button', { name: '저장하기', exact: true }).click();
   await page.goto('/calendar?event=event-coffee');
-  await page.getByRole('dialog').getByRole('button', { name: '참여해요', exact: true }).click();
+  await expect(page.getByRole('region', { name: '참석 여부', exact: true })).toContainText('참여 예정');
   await page.evaluate(() => {
     const data = JSON.parse(localStorage.getItem('moim-demo-v1')!);
     const event = data.events.find((item: { id: string }) => item.id === 'event-coffee');

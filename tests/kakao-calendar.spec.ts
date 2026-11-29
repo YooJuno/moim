@@ -22,8 +22,7 @@ export async function linkGoogleAccount(){}
 async function attend(page:Page){
   await page.clock.setFixedTime(new Date('2026-10-24T12:00:00+09:00'));
   await page.goto('/calendar?event=event-coffee');
-  await page.getByRole('dialog').getByRole('button',{name:'참여해요',exact:true}).click();
-  await expect(page.getByRole('dialog').getByText('참여 예정으로 등록했어요.',{exact:false})).toBeVisible();
+  await expect(page.getByRole('region',{name:'참석 여부',exact:true})).toContainText('참여 예정');
 }
 
 for(const [name,viewport] of [['desktop',{width:1440,height:1000}],['mobile',{width:390,height:844}]] as const){
@@ -59,7 +58,8 @@ test('automatic connection callback shows the connected state without another ad
 
 for(const width of [320,390,1440]){
  test(`calendar actions keep connection states inside equal compact rows at ${width}px`,async({page})=>{
-  await page.setViewportSize({width,height:900});await calendarMock(page,{consented:true,automatic:true});await attend(page);
+  await page.setViewportSize({width,height:900});await calendarMock(page,{consented:true,automatic:true});
+  await page.goto('/profile');await page.getByRole('button',{name:'저장하기',exact:true}).click();await attend(page);
   await page.evaluate(()=>{
    const data=JSON.parse(localStorage.getItem('moim-demo-v1')!);
    const event=data.events.find((e:{id:string})=>e.id==='event-coffee');

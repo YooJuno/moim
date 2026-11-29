@@ -14,7 +14,7 @@ for(const width of [390,1440]){
   await expect(dialog).toHaveAccessibleName('초대 테스트 일정');
   const event=await page.evaluate(()=>{const d=JSON.parse(localStorage.getItem('moim-demo-v1')!);const event=d.events.find((e:any)=>e.title==='초대 테스트 일정');return{...event,responses:d.rsvps.filter((r:any)=>r.eventId===event.id)};});
   expect(event.invitedMemberIds.sort()).toEqual(['demo-me','m-jun']);expect(event.responses).toEqual([]);
-  await dialog.locator('.event-invited > summary').click();await expect(dialog.locator('.event-invited-list')).toContainText('이준호');
+  await expect(dialog.getByText('초대 멤버', { exact: true })).toHaveCount(0);
   await dialog.getByRole('button',{name:'Google 캘린더',exact:true}).click();
   await expect(dialog.getByRole('checkbox',{name:'이준호 초대',exact:true})).toBeChecked();
   await dialog.getByRole('button',{name:'닫기',exact:true}).last().click();
@@ -24,7 +24,7 @@ for(const width of [390,1440]){
   await page.locator('.notification-event').filter({hasText:'초대 테스트 일정'}).click();
   dialog=page.getByRole('dialog');await expect(dialog).toHaveAccessibleName('초대 테스트 일정');
   await dialog.getByRole('button',{name:'참여해요',exact:true}).click();
-  await expect(dialog.getByRole('button',{name:'참여해요',exact:true})).toHaveAttribute('aria-pressed','true');
+  await expect(dialog.getByRole('region',{name:'참석 여부',exact:true})).toContainText('참여 예정');
   await dialog.getByRole('button',{name:'닫기',exact:true}).last().click();
   await page.locator('.notifications > summary').click();
   await expect(page.locator('.notification-event')).toHaveCount(0);

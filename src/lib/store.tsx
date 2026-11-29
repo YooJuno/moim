@@ -58,7 +58,7 @@ function clean<T>(value: T): T { return JSON.parse(JSON.stringify(value)) as T; 
 
 const sectionCollections = {
   '/board': ['posts', 'comments'],
-  '/calendar': ['places', 'ballots', 'ballotResponses'],
+  '/calendar': ['places'],
   '/ledger': ['ledger'],
   '/polls': ['places'],
   '/places': ['places'],
@@ -635,6 +635,50 @@ export function AppProvider({children, pathname}: {children: ReactNode; pathname
       });
       if(isDemo) applyDemo({...dataRef.current,events:replace(dataRef.current.events,build(old))});
       else {await runTransaction(database(),async transaction=>{const eventRef=doc(database(),'events',event.id);const snapshot=await transaction.get(eventRef);if(mustExist && !snapshot.exists())throw new Error('이미 삭제된 일정이에요. 캘린더에서 다시 확인해 주세요.');if(!mustExist && snapshot.exists())throw new Error('다른 변경이 있어요. 새로 확인한 뒤 수정해 주세요.');const next=build(snapshot.exists() ? snapshot.data() as MoimEvent : undefined);transaction.set(eventRef,{...next,endAt:Timestamp.fromDate(eventEnd(next))});queueCalendarSync(transaction,event.id,actor.id);});kickKakaoCalendarSync(event.id);}
+    },
+    async updateEventLocation(eventId, value) {
+      const actor = admin();
+      const location = value.trim();
+      if (!location || location.length > 500) throw new Error('일정 장소를 확인해 주세요.');
+      if (isDemo) {
+        const event = dataRef.current.events.find(item => item.id === eventId);
+        if (!event) throw new Error('일정을 찾을 수 없어요.');
+        applyDemo({ ...dataRef.current, events: replace(dataRef.current.events, { ...event, location }) });
+      } else {
+        const batch = writeBatch(database());
+        batch.update(doc(database(), 'events', eventId), { location });
+        queueCalendarSync(batch, eventId, actor.id);
+        await batch.commit();
+        kickKakaoCalendarSync(eventId);
+      }
+    },
+    async addEventAttendee(eventId, memberId) {
+      const actor = admin();
+      if (!dataRef.current.members.some(member => member.id === memberId && member.status === 'active' && !member.removedAt))
+        throw new Error('추가할 멤버를 확인해 주세요.');
+      const id = `${eventId}_${memberId}`;
+      const next: Rsvp = { id, eventId, memberId, status: 'going', updatedAt: new Date().toISOString() };
+      const canAdd = (current: Rsvp['status'] | undefined) => {
+        if (current === 'notGoing') throw new Error('이 멤버는 이미 불참으로 응답했어요.');
+        return current !== 'going';
+      };
+      if (isDemo) {
+        if (!dataRef.current.events.some(event => event.id === eventId)) throw new Error('일정을 찾을 수 없어요.');
+        if (canAdd(dataRef.current.rsvps.find(rsvp => rsvp.id === id)?.status))
+          applyDemo({ ...dataRef.current, rsvps: replace(dataRef.current.rsvps, next) });
+      } else {
+        const changed = await runTransaction(database(), async transaction => {
+          const event = await transaction.get(doc(database(), 'events', eventId));
+          if (!event.exists()) throw new Error('일정을 찾을 수 없어요.');
+          const reference = doc(database(), 'rsvps', id);
+          const current = await transaction.get(reference);
+          if (!canAdd(current.data()?.status)) return false;
+          transaction.set(reference, next);
+          queueCalendarSync(transaction, eventId, actor.id);
+          return true;
+        });
+        if (changed) kickKakaoCalendarSync(eventId);
+      }
     },
     async saveCalendarLink(eventId,link) {
       const actor=admin();

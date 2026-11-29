@@ -623,7 +623,6 @@ export const messagesEn: Record<string, string> = {
   '투표 제목을 입력해 주세요.': 'Enter a poll title.',
   '투표 중': 'Voting open',
   '투표가 마감됐어요.': 'This poll is closed.',
-  '투표로 확정': 'Confirmed by poll',
   '투표를 다시 열었어요.': 'Poll reopened.',
   '투표를 마감했어요.': 'Poll closed.',
   '투표를 변경했어요.': 'Your vote has been updated.',
