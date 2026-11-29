@@ -19,3 +19,6 @@
 .action-menu-list > button.is-danger { color: #d64e5b; }
 .action-menu-list > button > svg { flex-shrink: 0; }
 .mobile-more { max-height: calc(100dvh - 100px); overflow-y: auto; overscroll-behavior: contain; }
+
+.list-more { display: flex; justify-content: center; padding: 12px 0; }
+.list-more .button { min-height: 44px; }

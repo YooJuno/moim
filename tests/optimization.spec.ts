@@ -13,6 +13,7 @@ for (const engine of ['chromium','webkit'] as const) {
       });
       await page.goto('/polls?poll=draft-poll');let dialog=page.getByRole('dialog',{name:'저장 전 선택 보호',exact:true});
       const activate=(locator:ReturnType<typeof page.getByRole>)=>engine==='webkit'?locator.tap():locator.click();
+      await expect(dialog.getByRole('button', { name: '선택 수정하기', exact: true })).toBeDisabled();
       await activate(dialog.getByRole('button',{name:'닫기',exact:true}));await expect(page.getByRole('dialog')).toHaveCount(0);
       await page.goto('/polls?poll=draft-poll');dialog=page.getByRole('dialog',{name:'저장 전 선택 보호',exact:true});await activate(dialog.locator('[data-slot-id="draft-b"]'));
       await activate(dialog.getByRole('button',{name:'닫기',exact:true}));const confirm=page.getByRole('dialog',{name:'저장하지 않고 닫을까요?',exact:true});await expect(confirm).toBeVisible();
@@ -41,4 +42,43 @@ test('ledger searches notes and formatted amounts, exports the filtered rows and
   const description=(await page.locator('.ledger-entry-description').boundingBox())!,amount=(await page.locator('.ledger-amount').boundingBox())!;
   expect(description.y).toBeGreaterThanOrEqual(amount.y+amount.height);
   await search.fill('존재하지않는거래');await expect(page.getByRole('heading',{name:'검색 결과가 없어요',exact:true})).toBeVisible();await page.locator('.ledger-search').getByRole('button',{name:'검색 지우기',exact:true}).click();expect(await page.locator('.ledger-row').count()).toBeGreaterThan(1);expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+});
+
+test('ledger limits initial rendering but searches and exports the whole range', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-10-24T12:00:00+09:00'));
+  await page.goto('/profile');
+  await page.getByRole('button', { name: '저장하기', exact: true }).click();
+  await page.evaluate(() => {
+    const data = JSON.parse(localStorage.getItem('moim-demo-v1')!);
+    data.ledger = Array.from({ length: 500 }, (_, index) => ({
+      id: `batch-${index}`,
+      date: index === 499 ? '2026-10-01' : '2026-10-24',
+      createdAt: new Date(Date.UTC(2026, 9, 1, 0, index)).toISOString(),
+      type: 'income', amount: 1000, category: '회비', creatorId: 'demo-me',
+      description: index === 499 ? '마지막 회비 내역' : `가져온 회비 ${index + 1}`,
+    }));
+    localStorage.setItem('moim-demo-v1', JSON.stringify(data));
+  });
+  await page.goto('/ledger');
+  const rows = page.locator('.ledger-row');
+  await expect(rows).toHaveCount(30);
+  await expect(page.locator('.ledger-list-footer')).toContainText('총 500건');
+
+  const downloadPromise = page.waitForEvent('download');
+  await page.getByRole('button', { name: '내보내기', exact: true }).click();
+  const stream = await (await downloadPromise).createReadStream();
+  let csv = '';
+  for await (const chunk of stream!) csv += chunk.toString();
+  expect(csv.split('\r\n')).toHaveLength(501);
+  expect(csv).toContain('마지막 회비 내역');
+
+  const showMore = page.getByRole('button', { name: '더 보기', exact: true });
+  await showMore.click();
+  await expect(rows).toHaveCount(60);
+  const search = page.getByRole('searchbox', { name: '회계 검색', exact: true });
+  await search.fill('마지막');
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText('마지막 회비 내역');
+  await search.fill('');
+  await expect(rows).toHaveCount(30);
 });

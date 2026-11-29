@@ -47,3 +47,46 @@
   .calendar-day-sheet .event-agenda-card { box-shadow: none; }
   .calendar-day-sheet .calendar-agenda-list { display: flex; }
 }
+
+.calendar-header-actions, .calendar-view-toggle { display: flex; align-items: center; gap: 6px; }
+.calendar-view-toggle { gap: 2px; padding: 3px; border-radius: 12px; background: var(--surface-f2f4f6); }
+.calendar-view-toggle > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 38px;
+  padding: 0 9px;
+  border: 0;
+  background: transparent;
+  font-family: inherit;
+  cursor: pointer;
+  border-radius: 9px;
+  color: var(--text-4e5968);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.calendar-view-toggle > button:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
+.calendar-view-toggle > button[aria-pressed="true"] { background: var(--surface-ffffff); color: var(--blue-text); }
+.calendar-page .calendar-list-view { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.calendar-list-view .calendar-toolbar { padding: 4px 12px; }
+.calendar-list-view .calendar-toolbar .icon-button { width: 44px; height: 44px; }
+.calendar-list-view .calendar-agenda-list + .calendar-birthdays { margin-top: 14px; }
+.calendar-list-view .event-agenda-info > p,
+.calendar-list-view .event-agenda-attendees { color: var(--text-6b7684); }
+.calendar-list-view .calendar-agenda-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.event-mvp-shortcut.icon-button { background: var(--surface-edf3ff); color: var(--blue-text); flex-shrink: 0; }
+.event-mvp-shortcut.icon-button:hover { background: var(--surface-e2edff); }
+
+@media (max-width: 700px) {
+  .calendar-view-toggle > button { min-height: 36px; padding: 0 7px; font-size: 12px; }
+  .calendar-list-view .calendar-agenda-list { grid-template-columns: minmax(0, 1fr); }
+  .calendar-list-view .event-agenda-card { padding: 14px !important; }
+}
+@media (max-width: 370px) {
+  .calendar-header-actions { gap: 4px; }
+  .calendar-view-toggle > button > svg { display: none; }
+}
+
+.calendar-page .calendar-birthdays h3 > svg { color: var(--calendar-birthday-color); }

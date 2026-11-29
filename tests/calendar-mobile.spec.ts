@@ -36,3 +36,37 @@ for (const browserName of ['chromium', 'webkit'] as const) {
     } finally { await browser.close(); }
   });
 }
+
+test('schedule list puts events in the first viewport and keeps the view when opening MVP', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 760 });
+  await page.clock.setFixedTime(new Date('2026-10-24T12:00:00+09:00'));
+  await page.goto('/calendar');
+  const list = page.getByRole('button', { name: '목록', exact: true });
+  await list.click();
+  await expect(list).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.calendar-main .schedule-day')).toHaveCount(0);
+  const card = page.locator('.event-agenda-card').filter({ hasText: '커피 한 잔, 함께해요' });
+  await expect(card).toBeInViewport({ ratio: 1 });
+  await page.getByRole('button', { name: '다음 달', exact: true }).click();
+  await expect(card).toHaveCount(0);
+  await page.getByRole('button', { name: '오늘', exact: true }).click();
+  await expect(card).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+
+  await card.click();
+  const dialog = page.getByRole('dialog', { name: '커피 한 잔, 함께해요' });
+  const shortcut = dialog.getByRole('button', { name: 'MVP 투표 바로가기' });
+  await expect(shortcut).toBeInViewport();
+  await shortcut.click();
+  await expect(dialog.getByRole('region', { name: 'MVP 투표' })).toBeVisible();
+  await expect(page).toHaveURL(/view=list&event=event-coffee&mvp=1$/);
+  await dialog.getByRole('button', { name: '일정 보기', exact: true }).click();
+  await expect(shortcut).toBeVisible();
+  await dialog.getByRole('button', { name: '닫기', exact: true }).first().click();
+  await page.reload();
+  await expect(list).toHaveAttribute('aria-pressed', 'true');
+  await expect(card).toBeInViewport();
+  await page.getByRole('button', { name: '달력', exact: true }).click();
+  await expect(page.locator('.calendar-main .schedule-day').first()).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
+});

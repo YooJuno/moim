@@ -62,24 +62,47 @@ export function Modal({ title, onClose, children, footer, headerActions, wide = 
     const box = useRef<HTMLDivElement>(null);
     const closeRef = useRef(onClose);
     closeRef.current = () => { if (!busy) onClose(); };
-    useEffect(() => { const previous = document.activeElement as HTMLElement | null; modalStack.push(id); document.body.style.overflow = 'hidden'; const frame = requestAnimationFrame(() => box.current?.focus()); const onKey = (e: KeyboardEvent) => { if (modalStack.at(-1) !== id)
-        return; if (e.key === 'Escape') {
-        e.preventDefault();
-        closeRef.current();
-    } if (e.key === 'Tab') {
-        const elements = box.current?.querySelectorAll<HTMLElement>('button:not(:disabled), a[href], input:not(:disabled), textarea:not(:disabled), select:not(:disabled), [tabindex="0"]');
-        if (!elements?.length) { e.preventDefault(); box.current?.focus(); return; }
-        const first = elements[0], last = elements[elements.length - 1];
-        if (e.shiftKey && (document.activeElement === first || document.activeElement === box.current)) {
-            e.preventDefault();
-            last.focus();
-        }
-        else if (!e.shiftKey && document.activeElement === last) {
-            e.preventDefault();
-            first.focus();
-        }
-    } }; document.addEventListener('keydown', onKey); return () => { cancelAnimationFrame(frame); modalStack.splice(modalStack.indexOf(id), 1); if (!modalStack.length)
-        document.body.style.overflow = ''; document.removeEventListener('keydown', onKey); previous?.focus(); }; }, [id]);
+    useEffect(() => {
+        const previous = document.activeElement as HTMLElement | null;
+        modalStack.push(id);
+        document.body.style.overflow = 'hidden';
+        const frame = requestAnimationFrame(() => {
+            if (modalStack.at(-1) === id && !box.current?.contains(document.activeElement)) {
+                box.current?.focus({ preventScroll: true });
+            }
+        });
+        const onKey = (event: KeyboardEvent) => {
+            if (modalStack.at(-1) !== id) return;
+            if (event.key === 'Escape') {
+                event.preventDefault();
+                closeRef.current();
+            }
+            if (event.key !== 'Tab' || !box.current) return;
+            const focusable = Array.from(box.current.querySelectorAll<HTMLElement>(
+                'button:not(:disabled), a[href], input:not(:disabled), textarea:not(:disabled), select:not(:disabled), summary, [tabindex]',
+            )).filter(element => element.tabIndex >= 0 && element.getClientRects().length > 0
+                && getComputedStyle(element).visibility === 'visible');
+            const first = focusable[0], last = focusable.at(-1);
+            const active = document.activeElement;
+            const inside = active !== box.current && box.current.contains(active);
+            if (!first) {
+                event.preventDefault();
+                box.current.focus({ preventScroll: true });
+            } else if (!inside || (event.shiftKey ? active === first : active === last)) {
+                event.preventDefault();
+                (event.shiftKey ? last : first)?.focus();
+            }
+        };
+        document.addEventListener('keydown', onKey);
+        return () => {
+            cancelAnimationFrame(frame);
+            const wasOnTop = modalStack.at(-1) === id;
+            modalStack.splice(modalStack.indexOf(id), 1);
+            if (!modalStack.length) document.body.style.overflow = '';
+            document.removeEventListener('keydown', onKey);
+            if (wasOnTop && previous?.isConnected) previous.focus({ preventScroll: true });
+        };
+    }, [id]);
     return createPortal(<div className="modal-overlay" onMouseDown={e => { if (e.target === e.currentTarget)
         closeRef.current(); }}><div ref={box} role="dialog" aria-modal="true" aria-labelledby={id} tabIndex={-1} className={`modal ${wide ? 'modal-wide' : ''} ${className}`}><div className="modal-header"><h2 id={id}>{title}</h2><div className="modal-header-actions">{headerActions}<IconButton label={t("닫기")} icon={X} disabled={busy} onClick={() => closeRef.current()}/></div></div>{children && <div className="modal-body">{children}</div>}{footer && <div className="modal-footer">{footer}</div>}</div></div>, document.body);
 }
@@ -91,5 +114,8 @@ export function ToastProvider({ children }: {
     id: number;
     message: string;
     tone: string;
-}[]>([]); const timers = useRef<ReturnType<typeof setTimeout>[]>([]); useEffect(() => () => timers.current.forEach(clearTimeout), []); const show: ToastFn = (message, tone = 'success') => { const id = Date.now() + Math.random(); setToasts(items => [...items.slice(-2), { id, message, tone }]); timers.current.push(setTimeout(() => setToasts(items => items.filter(t => t.id !== id)), 4200)); }; return <ToastContext.Provider value={show}>{children}<div className="toast-container" aria-live="polite">{toasts.map(t => <div key={t.id} className={`toast toast-${t.tone}`}>{t.tone === 'success' ? <Check size={18}/> : <X size={18}/>}<span>{translateToast(t.message)}</span></div>)}</div></ToastContext.Provider>; }
+}[]>([]); const timers = useRef<ReturnType<typeof setTimeout>[]>([]); useEffect(() => () => timers.current.forEach(clearTimeout), []); const show: ToastFn = (message, tone = 'success') => { const id = Date.now() + Math.random(); setToasts(items => [...items.slice(-2), { id, message, tone }]); const timer = setTimeout(() => {
+    timers.current = timers.current.filter(active => active !== timer);
+    setToasts(items => items.filter(t => t.id !== id));
+}, 4200); timers.current.push(timer); }; return <ToastContext.Provider value={show}>{children}<div className="toast-container" aria-live="polite">{toasts.map(t => <div key={t.id} className={`toast toast-${t.tone}`}>{t.tone === 'success' ? <Check size={18}/> : <X size={18}/>}<span>{translateToast(t.message)}</span></div>)}</div></ToastContext.Provider>; }
 export const useToast = () => useContext(ToastContext);

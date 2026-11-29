@@ -1,8 +1,8 @@
 import { EventInvitePicker } from '../components/EventInvitePicker';
 import { useI18n } from "../lib/preferences";
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { CalendarDays, Cake, Check, ChevronRight, Clock3, Download, MapPin, Pencil, Plus, Share2, MessageSquare, Trash2, UserPlus, Users, X } from 'lucide-react';
+import { CalendarDays, Cake, Check, ChevronRight, Clock3, Download, List, LoaderCircle, MapPin, Pencil, Plus, Share2, MessageSquare, Trophy, Trash2, UserPlus, Users, X } from 'lucide-react';
 import { useApp } from '../lib/store';
 import type { MoimEvent } from '../lib/types';
 import { errorMessage, formatDate, localDate, memberName, today, uid } from '../lib/utils';
@@ -17,7 +17,6 @@ import { MapLinks } from '../components/MapLinks';
 import { GoogleCalendarInvite } from '../components/GoogleCalendarInvite';
 import { KakaoCalendarButton } from '../components/KakaoCalendar';
 import { CalendarConnectionButton } from '../components/CalendarConnectionButton';
-import { EventSms } from '../components/EventSms';
 import { VenueBallot } from '../components/VenueBallot';
 import { MvpVoting } from '../components/MvpVoting';
 import { calendarSignature } from '../lib/google-calendar';
@@ -26,6 +25,8 @@ import { useDraftClose } from '../components/useDraftClose';
 import { saveFile } from '../native/files';
 import './schedule.css';
 import './calendar-mobile.css';
+const EventSms = lazy(() => import('../components/EventSms').then(module => ({ default: module.EventSms })));
+const eventHasEnded = (event: MoimEvent, now: number) => Date.parse(`${event.date}T${event.end}:00+09:00`) <= now;
 export function Calendar() {
     const { t } = useI18n();
     const app = useApp();
@@ -37,19 +38,80 @@ export function Calendar() {
     const [deleting, setDeleting] = useState<MoimEvent | null>(null);
     const [busy, setBusy] = useState(false);
     const [daySheet, setDaySheet] = useState(false);
+    const listView = params.get('view') === 'list';
     const selected = app.events.find(event => event.id === params.get('event'));
     const mvpOnly = params.get('mvp') === '1';
     const monthKey = `${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, '0')}`;
-    const monthEvents = app.events.filter(event => event.date.startsWith(monthKey)).sort((a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start));
-    const birthdayPeople = selectedDate ? birthdaysOnDate(app.members, selectedDate).map(member => ({ member, date: selectedDate })) : birthdaysInMonth(app.members, monthKey);
-    const visibleEvents = selectedDate ? app.events.filter(event => event.date === selectedDate).sort((a, b) => a.start.localeCompare(b.start)) : monthEvents;
+    const monthEvents = useMemo(() => app.events.filter(event => event.date.startsWith(monthKey))
+        .sort((a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start)), [app.events, monthKey]);
+    const birthdayPeople = useMemo(() => selectedDate
+        ? birthdaysOnDate(app.members, selectedDate).map(member => ({ member, date: selectedDate }))
+        : birthdaysInMonth(app.members, monthKey), [app.members, monthKey, selectedDate]);
+    const visibleEvents = useMemo(() => {
+        if (selectedDate) return monthEvents.filter(event => event.date === selectedDate);
+        if (!listView) return monthEvents;
+        const upcoming: MoimEvent[] = [], past: MoimEvent[] = [];
+        for (const event of monthEvents) (eventHasEnded(event, app.now) ? past : upcoming).push(event);
+        return [...upcoming, ...past.reverse()];
+    }, [monthEvents, selectedDate, listView, app.now]);
+    const attendance = useMemo(() => {
+        const byEvent = new Map<string, { count: number; ownGoing: boolean }>();
+        for (const rsvp of app.rsvps) {
+            if (rsvp.status !== 'going') continue;
+            const summary = byEvent.get(rsvp.eventId) ?? { count: 0, ownGoing: false };
+            summary.count += 1;
+            summary.ownGoing ||= rsvp.memberId === app.user?.id;
+            byEvent.set(rsvp.eventId, summary);
+        }
+        return byEvent;
+    }, [app.rsvps, app.user?.id]);
     const closeDetail = () => { const next = new URLSearchParams(params); next.delete('event'); next.delete('mvp'); setParams(next, { replace: true }); };
-    const openDetail = (event: MoimEvent) => { setDaySheet(false); const next = new URLSearchParams(params); next.set('event', event.id); next.delete('date'); next.delete('mvp'); setParams(next); };
+    const openDetail = (event: MoimEvent, mvp = false) => {
+        setDaySheet(false);
+        const next = new URLSearchParams(params);
+        next.set('event', event.id);
+        next.delete('date');
+        if (mvp) next.set('mvp', '1'); else next.delete('mvp');
+        setParams(next, { replace: selected?.id === event.id });
+    };
+    const changeView = (list: boolean) => {
+        if (list === listView) return;
+        setDaySheet(false);
+        setSelectedDate(null);
+        const next = new URLSearchParams(params);
+        next.delete('date');
+        if (list) next.set('view', 'list'); else next.delete('view');
+        setParams(next, { replace: true });
+    };
+    const clearDate = () => {
+        setDaySheet(false);
+        setSelectedDate(null);
+        if (params.has('date')) {
+            const next = new URLSearchParams(params);
+            next.delete('date');
+            setParams(next, { replace: true });
+        }
+    };
+    const jumpToToday = () => {
+        const date = today();
+        const current = new Date(`${date}T12:00:00`);
+        setMonth(new Date(current.getFullYear(), current.getMonth(), 1));
+        if (listView) clearDate();
+        else {
+            setSelectedDate(date);
+            setDaySheet(window.matchMedia('(max-width: 700px)').matches);
+            if (params.has('date')) {
+                const next = new URLSearchParams(params);
+                next.delete('date');
+                setParams(next, { replace: true });
+            }
+        }
+    };
     useEffect(() => { if (selected) {
         const date = new Date(`${selected.date}T12:00:00`);
         setMonth(new Date(date.getFullYear(), date.getMonth(), 1));
-        setSelectedDate(selected.date);
-    } }, [selected?.id, selected?.date]);
+        if (!listView) setSelectedDate(selected.date);
+    } }, [selected?.id, selected?.date, listView]);
     useEffect(() => { const dateParam = params.get('date'); if (dateParam && /^\d{4}-\d{2}-\d{2}$/.test(dateParam) && !Number.isNaN(new Date(`${dateParam}T12:00:00`).getTime())) {
         const d = new Date(`${dateParam}T12:00:00`);
         setMonth(new Date(d.getFullYear(), d.getMonth(), 1));
@@ -72,16 +134,25 @@ export function Calendar() {
         media.addEventListener('change', resize);
         return () => media.removeEventListener('change', resize);
     }, []);
-    const agenda = <><div className="section-head"><h2>{selectedDate ? formatDate(selectedDate) : t("{0}의 일정", { "0": formatDate(localDate(month), {month:"long"}) })}<span className="calendar-agenda-count">{visibleEvents.length}</span></h2>{selectedDate && <Button variant="ghost" size="sm" onClick={() => setSelectedDate(null)}>{t("전체 보기")}</Button>}</div>{selectedDate && getHoliday(selectedDate) && <p className="calendar-selected-holiday">{t(getHoliday(selectedDate) || "")}</p>}
-        {visibleEvents.length ? <div className="calendar-agenda-list">{visibleEvents.map(event => { const going = app.rsvps.filter(rsvp => rsvp.eventId === event.id && rsvp.status === 'going'); const ownRsvp = app.rsvps.find(rsvp => rsvp.eventId === event.id && rsvp.memberId === app.user?.id); const past = `${event.date}T${event.end}` < `${today()}T${new Date().toTimeString().slice(0, 5)}`; return <button className={`card event-agenda-card${past ? ' is-past' : ''}`} key={event.id} onClick={() => openDetail(event)}><div className="event-agenda-date"><span>{formatDate(event.date, {month:"short"})}</span><strong>{new Date(`${event.date}T12:00:00`).getDate()}</strong><small>{formatDate(event.date, { weekday: 'short' })}</small></div><div className="event-agenda-info"><div className="event-agenda-tags">{past ? <Badge tone="gray">{t("지난 모임")}</Badge> : ownRsvp?.status === 'going' ? <Badge tone="green">{t("참여 예정")}</Badge> : event.pollId ? <Badge tone="blue">{t("투표로 확정")}</Badge> : <Badge tone="gray">{t("모임 일정")}</Badge>}</div><h3>{event.title}</h3><p><Clock3 size={13}/>{event.start}–{event.end}</p><p><MapPin size={13}/>{event.location || t("장소 추후 안내")}</p><div className="event-agenda-attendees"><Users size={13}/><span>{going.length}{t("명 참여")}</span><ChevronRight size={15}/></div></div></button>; })}</div> : birthdayPeople.length > 0 && selectedDate ? null : <div className="card calendar-agenda-empty"><EmptyState icon={CalendarDays} title={selectedDate ? t("등록된 일정이 없어요") : t("이번 달 일정이 없어요")} action={app.isAdmin ? <Button variant="secondary" size="sm" icon={Plus} onClick={() => setEditing('new')}>{t("일정 추가")}</Button> : undefined}/></div>}
+    const agenda = <><div className="section-head"><h2>{selectedDate ? formatDate(selectedDate) : t("{0}의 일정", { "0": formatDate(localDate(month), {month:"long"}) })}<span className="calendar-agenda-count">{visibleEvents.length}</span></h2>{selectedDate && <Button variant="ghost" size="sm" onClick={clearDate}>{t("전체 보기")}</Button>}</div>{selectedDate && getHoliday(selectedDate) && <p className="calendar-selected-holiday">{t(getHoliday(selectedDate) || "")}</p>}
+        {visibleEvents.length ? <div className="calendar-agenda-list">{visibleEvents.map(event => { const summary = attendance.get(event.id); const past = eventHasEnded(event, app.now); return <button className={`card event-agenda-card${past ? ' is-past' : ''}`} key={event.id} onClick={() => openDetail(event)}><div className="event-agenda-date"><span>{formatDate(event.date, {month:"short"})}</span><strong>{new Date(`${event.date}T12:00:00`).getDate()}</strong><small>{formatDate(event.date, { weekday: 'short' })}</small></div><div className="event-agenda-info"><div className="event-agenda-tags">{past ? <Badge tone="gray">{t("지난 모임")}</Badge> : summary?.ownGoing ? <Badge tone="green">{t("참여 예정")}</Badge> : event.pollId ? <Badge tone="blue">{t("투표로 확정")}</Badge> : <Badge tone="gray">{t("모임 일정")}</Badge>}</div><h3>{event.title}</h3><p><Clock3 size={13}/>{event.start}–{event.end}</p><p><MapPin size={13}/>{event.location || t("장소 추후 안내")}</p><div className="event-agenda-attendees"><Users size={13}/><span>{summary?.count ?? 0}{t("명 참여")}</span><ChevronRight size={15}/></div></div></button>; })}</div> : birthdayPeople.length > 0 && selectedDate ? null : <div className="card calendar-agenda-empty"><EmptyState icon={CalendarDays} title={selectedDate ? t("등록된 일정이 없어요") : t("이번 달 일정이 없어요")} action={app.isAdmin ? <Button variant="secondary" size="sm" icon={Plus} onClick={() => setEditing('new')}>{t("일정 추가")}</Button> : undefined}/></div>}
         {birthdayPeople.length > 0 && <section className="card calendar-birthdays" aria-label={t("생일 일정")}><h3><Cake size={17}/>{selectedDate ? t("생일") : t("{0} 생일", { "0": formatDate(localDate(month), {month:"long"}) })}</h3>{birthdayPeople.map(({ member, date }) => <button key={member.id} className="calendar-birthday-row" onClick={() => { setSelectedDate(date); const next = new URLSearchParams(params); next.set('date', date); next.delete('event'); setParams(next); }}><Avatar member={member} size={31}/><strong>{member.name}</strong><span>{formatDate(date, { month: 'long', day: 'numeric' })}</span></button>)}</section>}
 
 
 </>;
     return <div className="page calendar-page">
-    <PageHeader title={t("모임 일정")} action={app.isAdmin ? <Button iconOnly icon={Plus} onClick={() => setEditing('new')}>{t("일정 만들기")}</Button> : undefined}/>
-    <div className="calendar-layout">
-      <section className="card calendar-main" aria-label={t("모임 캘린더")}><div className="calendar-toolbar"><MonthNavigation month={month} onChange={changeMonth}/><Button variant="secondary" size="sm" onClick={() => { const d = new Date(); setMonth(new Date(d.getFullYear(), d.getMonth(), 1)); setSelectedDate(today()); setDaySheet(window.matchMedia('(max-width: 700px)').matches); }}>{t("오늘")}</Button></div><MonthGrid month={month} selectedDates={selectedDate ? [selectedDate] : []} onSelect={pickDate} events={app.events} birthdayMembers={app.members}/></section>
+    <PageHeader title={t("모임 일정")} action={<div className="calendar-header-actions">
+      <div className="calendar-view-toggle" role="group" aria-label={t("일정 보기 방식")}>
+        <button type="button" aria-pressed={!listView} onClick={() => changeView(false)}><CalendarDays size={16} aria-hidden="true"/>{t("달력")}</button>
+        <button type="button" aria-pressed={listView} onClick={() => changeView(true)}><List size={16} aria-hidden="true"/>{t("목록")}</button>
+      </div>
+      {app.isAdmin && <Button iconOnly icon={Plus} onClick={() => setEditing('new')}>{t("일정 만들기")}</Button>}
+    </div>}/>
+    <div className={`calendar-layout${listView ? ' calendar-list-view' : ''}`}>
+      <section className="card calendar-main" aria-label={listView ? t("일정 목록") : t("모임 캘린더")}>
+        <div className="calendar-toolbar"><MonthNavigation month={month} onChange={changeMonth}/><Button variant="secondary" size="sm" onClick={jumpToToday}>{t("오늘")}</Button></div>
+        {!listView && <MonthGrid month={month} selectedDates={selectedDate ? [selectedDate] : []} onSelect={pickDate} events={app.events} birthdayMembers={app.members}/>}
+      </section>
       <aside className="calendar-agenda">{!daySheet && agenda}</aside>
     </div>
     {daySheet && selectedDate && !selected && !editing && !deleting && <Modal className="calendar-day-sheet" title={formatDate(selectedDate, { month: 'long', day: 'numeric', weekday: 'short' })} onClose={() => setDaySheet(false)}><div className="calendar-agenda">{agenda}</div></Modal>}
@@ -89,7 +160,7 @@ export function Calendar() {
         ? <Modal title={selected.title} onClose={closeDetail} className="mvp-detail" footer={<Button size="sm" variant="secondary" icon={CalendarDays} onClick={() => openDetail(selected)}>{t('일정 보기')}</Button>}>
             <MvpVoting key={selected.id} event={selected}/>
         </Modal>
-        : <EventDetail event={selected} onClose={closeDetail} onEdit={() => { closeDetail(); setEditing(selected); }} onDelete={() => { closeDetail(); setDeleting(selected); }}/>)}
+        : <EventDetail event={selected} onClose={closeDetail} onMvp={() => openDetail(selected, true)} onEdit={() => { closeDetail(); setEditing(selected); }} onDelete={() => { closeDetail(); setDeleting(selected); }}/>)}
     {editing && <EventEditor event={editing === 'new' ? undefined : editing} initialDate={selectedDate ?? today()} onClose={() => setEditing(null)} onSaved={event => { setEditing(null); openDetail(event); }}/>}
     {deleting && <Modal title={t("일정을 삭제할까요?")} onClose={() => !busy && setDeleting(null)} footer={<><Button icon={X} iconOnly variant="secondary" disabled={busy} onClick={() => setDeleting(null)}>{t("취소")}</Button><Button icon={Trash2} iconOnly variant="danger" loading={busy} onClick={async () => { setBusy(true); try {
         await app.deleteEvent(deleting.id);
@@ -104,9 +175,10 @@ export function Calendar() {
     } }}>{t("삭제하기")}</Button></>}><p className="muted">‘{deleting.title}{t("\u2019의 일정과 참여 응답이 삭제돼요.")}{deleting.pollId && <><br />{t("연결된 투표는 마감 상태로 돌아가고, 응답 기록은 보관돼요.")}</>}{deleting.calendarLink && <><br />{t("Google 캘린더의 일정은 별도로 삭제해 주세요.")}</>}</p></Modal>}
   </div>;
 }
-function EventDetail({ event, onClose, onEdit, onDelete }: {
+function EventDetail({ event, onClose, onMvp, onEdit, onDelete }: {
     event: MoimEvent;
     onClose: () => void;
+    onMvp: () => void;
     onEdit: () => void;
     onDelete: () => void;
 }) {
@@ -132,12 +204,14 @@ function EventDetail({ event, onClose, onEdit, onDelete }: {
         setBusy(null);
     } };
     if (smsOpen)
-        return <EventSms event={event} onClose={() => setSmsOpen(false)}/>;
+        return <Suspense fallback={<Modal title={t("일정 문자 알림")} onClose={() => setSmsOpen(false)}><LoaderCircle className="spin" size={20} role="status" aria-label={t("불러오는 중")}/></Modal>}>
+            <EventSms event={event} onClose={() => setSmsOpen(false)}/>
+        </Suspense>;
     if (shareOpen)
         return <InviteShare event={event} onClose={() => setShareOpen(false)}/>;
     if (calendarOpen)
         return <GoogleCalendarInvite event={event} onClose={() => setCalendarOpen(false)}/>;
-    return <Modal title={event.title} onClose={onClose} footer={<div className="event-detail-footer"><div>{app.isAdmin && <><IconButton label={t("일정 수정")} icon={Pencil} onClick={onEdit}/><IconButton label={t("일정 삭제")} icon={Trash2} onClick={onDelete}/><IconButton label={t("문자 알림")} icon={MessageSquare} onClick={() => setSmsOpen(true)}/></>}<IconButton label={t("일정 공유")} icon={Share2} onClick={() => setShareOpen(true)}/><IconButton label={t("캘린더 파일 저장")} icon={Download} onClick={() => void downloadEvent(event).catch(error=>toast(errorMessage(error), 'error'))}/></div><Button icon={X} iconOnly variant="secondary" onClick={onClose}>{t("닫기")}</Button></div>}>
+    return <Modal title={event.title} onClose={onClose} headerActions={<IconButton className="event-mvp-shortcut" label={t("MVP 투표 바로가기")} icon={Trophy} onClick={onMvp}/>} footer={<div className="event-detail-footer"><div>{app.isAdmin && <><IconButton label={t("일정 수정")} icon={Pencil} onClick={onEdit}/><IconButton label={t("일정 삭제")} icon={Trash2} onClick={onDelete}/><IconButton label={t("문자 알림")} icon={MessageSquare} onClick={() => setSmsOpen(true)}/></>}<IconButton label={t("일정 공유")} icon={Share2} onClick={() => setShareOpen(true)}/><IconButton label={t("캘린더 파일 저장")} icon={Download} onClick={() => void downloadEvent(event).catch(error=>toast(errorMessage(error), 'error'))}/></div><Button icon={X} iconOnly variant="secondary" onClick={onClose}>{t("닫기")}</Button></div>}>
     <div className="event-detail-date"><div className="event-date-icon"><CalendarDays size={24}/></div><div><strong>{formatDate(event.date, { year: 'numeric', month: 'long', day: 'numeric', weekday: 'short' })}</strong><p>{event.start}–{event.end}{getHoliday(event.date) && <span className="event-holiday">{t(getHoliday(event.date) || "")}</span>}</p></div>{event.pollId && <Badge tone="blue">{t("투표로 확정")}</Badge>}</div>
     <div className="event-location"><MapPin size={19}/><span>{event.location || t("장소 추후 안내")}</span></div>{event.location && <MapLinks location={event.location}/>}
     {event.description && <p className="event-description">{event.description}</p>}

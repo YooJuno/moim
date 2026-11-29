@@ -1,4 +1,5 @@
 import { useI18n } from "../lib/preferences";
+import { ListMore, useListLimit } from '../components/ListMore';
 import { useDraftClose } from '../components/useDraftClose';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
@@ -29,9 +30,11 @@ export function Board() {
     const selectedPost = app.posts.find(post => post.id === params.get('post'));
     const authors = useMemo(() => new Map(app.members.map(member => [member.id,member])), [app.members]);
     const sorted = useMemo(() => app.posts.slice().sort((a,b) => Number(b.pinned) - Number(a.pinned) || b.createdAt.localeCompare(a.createdAt)), [app.posts]);
-    const query = search.toLocaleLowerCase();
-    const filtered = sorted.filter(post => (category === 'all' || boardCategory(post.category) === category)
-        && (!query || `${post.title} ${post.body} ${authors.get(post.authorId)?.name ?? memberName([],post.authorId)}`.toLocaleLowerCase().includes(query)));
+    const query = search.trim().toLocaleLowerCase();
+    const filtered = useMemo(() => sorted.filter(post => (category === 'all' || boardCategory(post.category) === category)
+        && (!query || `${post.title} ${post.body} ${authors.get(post.authorId)?.name ?? memberName([],post.authorId)}`.toLocaleLowerCase().includes(query))), [sorted, category, query, authors]);
+    const { limit, showMore } = useListLimit(`${category}:${query}`, 24);
+    const shown = filtered.slice(0, limit);
     const commentCounts = useMemo(() => {
         const counts = new Map<string,number>();
         for (const comment of app.comments) counts.set(comment.postId,(counts.get(comment.postId) ?? 0)+1);
@@ -44,19 +47,19 @@ export function Board() {
     <PageHeader title={t("게시판")} action={app.canParticipate ? <Button iconOnly icon={Pencil} onClick={() => setEditor('new')}>{t("글쓰기")}</Button> : undefined}/>
     <div className="board-toolbar">
       <div className="board-categories" aria-label={t("게시판 종류")}>
-        <button className={`board-category ${category === 'all' ? 'active' : ''}`} onClick={() => changeCategory('all')}>{t("전체")}</button>
-        {categories.map(key => { const Icon = categoryIcons[key]; return <button key={key} className={`board-category ${category === key ? 'active' : ''}`} onClick={() => changeCategory(key)}><Icon size={16}/>{t(categoryLabels[key])}</button>; })}
+        <button className={`board-category ${category === 'all' ? 'active' : ''}`} aria-pressed={category === 'all'} onClick={() => changeCategory('all')}>{t("전체")}</button>
+        {categories.map(key => { const Icon = categoryIcons[key]; return <button key={key} className={`board-category ${category === key ? 'active' : ''}`} aria-pressed={category === key} onClick={() => changeCategory(key)}><Icon size={16}/>{t(categoryLabels[key])}</button>; })}
       </div>
       <label className="community-search"><Search size={18}/><input type="search" placeholder={t("게시글 검색")} aria-label={t("게시글 검색")} value={search} onChange={e => setSearch(e.target.value)}/></label>
     </div>
     {category === 'gallery' ? <div className="board-gallery">
-      {filtered.map(post => <button className="board-gallery-card" key={post.id} onClick={() => openPost(post.id)}>
+      {shown.map(post => <button className="board-gallery-card" key={post.id} onClick={() => openPost(post.id)}>
         <div className="board-gallery-photo">{post.images.length > 0 ? <img src={post.images[0]} alt={post.title} loading="lazy"/> : <Camera size={36}/>}{post.images.length > 1 && <span className="board-photo-count"><Camera size={13}/>{post.images.length}</span>}</div>
         <div className="board-gallery-info"><h3>{post.title}</h3><span>{memberName(app.members, post.authorId)}<i>·</i>{relativeDate(post.createdAt)}</span></div>
       </button>)}
     </div> : <div className="card board-list">
       <div className="board-list-head"><span>{t("이야기 {0}", {"0":filtered.length})}</span><span>{t("최신순")}</span></div>
-      {filtered.map(post => {
+      {shown.map(post => {
                 const author = authors.get(post.authorId);
                 const Icon = categoryIcons[post.category];
                 return <button className="board-post-row" key={post.id} onClick={() => openPost(post.id)}>
@@ -67,7 +70,8 @@ export function Board() {
       </button>;
             })}
     </div>}
-    {filtered.length === 0 && <EmptyState icon={category === 'gallery' ? Camera : MessageCircle} title={search ? t("검색 결과가 없어요") : t("게시글이 없어요")} description={search ? t("다른 검색어로 찾아보세요.") : undefined} action={!search && app.canParticipate ? <Button icon={Plus} onClick={() => setEditor('new')}>{t("글쓰기")}</Button> : undefined}/>}
+    <ListMore total={filtered.length} limit={limit} onMore={showMore}/>
+    {filtered.length === 0 && <EmptyState icon={category === 'gallery' ? Camera : MessageCircle} title={query ? t("검색 결과가 없어요") : t("게시글이 없어요")} action={query ? <Button variant="secondary" icon={X} onClick={() => setSearch('')}>{t("검색 지우기")}</Button> : app.canParticipate ? <Button icon={Plus} onClick={() => setEditor('new')}>{t("글쓰기")}</Button> : undefined}/>}
     {selectedPost && !editor && <PostDetail post={selectedPost} onClose={closePost} onEdit={() => setEditor(selectedPost)}/>}
     {app.canParticipate && editor && <PostEditor post={editor === 'new' ? undefined : editor} initialCategory={category === 'all' ? 'chat' : category} onClose={() => setEditor(null)} onSaved={id => { setEditor(null); openPost(id); }}/>}
   </div>;

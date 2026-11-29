@@ -17,7 +17,7 @@ test('event sharing copies its own URL and unsupported native sharing falls back
   await expect(page.getByRole('dialog')).toHaveCount(1);
   await expect(dialog).toContainText('커피 한 잔, 함께해요');
   await expect(dialog).toContainText('연남동 · 카페 레이어드');
-  await expect(dialog).toContainText('로그인 후 관리자 승인이 필요해요.');
+  await expect(dialog).not.toContainText('관리자 승인이 필요해요.');
   const url = `${new URL(page.url()).origin}/calendar?event=event-coffee`;
   await expect(dialog.getByRole('textbox', { name:'공유 링크', exact:true })).toHaveValue(url);
   await dialog.getByRole('button', { name:'링크 복사', exact:true }).click();

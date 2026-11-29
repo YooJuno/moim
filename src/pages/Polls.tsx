@@ -1,14 +1,14 @@
-import { translate } from "../lib/i18n";
 import { useI18n } from "../lib/preferences";
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
-import { ArrowRight, BarChart3, CalendarCheck, Check, ChevronDown, ChevronRight, Clock3, ListChecks, LockKeyhole, Pencil, Plus, RotateCcw, Share2, Trash2, Trophy, Users, X, Save } from 'lucide-react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { ArrowRight, CalendarCheck, Check, ChevronDown, ChevronRight, Clock3, ListChecks, LockKeyhole, Pencil, Plus, RotateCcw, Share2, Trash2, Trophy, Users, X, Save } from 'lucide-react';
 import { useApp } from '../lib/store';
 import type { Poll, PollSlot, Vote } from '../lib/types';
 import { errorMessage, formatDate, formatTime, memberName, shortDate, slotLabel, today, uid } from '../lib/utils';
 import { PlacePicker } from '../components/PlacePicker';
 import { InviteShare } from '../components/InviteShare';
 import { ActionMenu } from '../components/ActionMenu';
+import { ListMore, useListLimit } from '../components/ListMore';
 import { useDraftClose } from '../components/useDraftClose';
 import { AddressField } from '../components/AddressField';
 import { TimeInput } from '../components/TimeInput';
@@ -27,10 +27,6 @@ import './poll-time-grid.css';
 import './poll-list.css';
 const canManage = (poll: Poll, userId: string | undefined, admin: boolean, allowed: boolean) => admin || (allowed && poll.creatorId === userId);
 const localDateTime = (value: string) => { const d = new Date(value); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}T${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
-function deadlineLabel(poll: Poll, now: number) {
-    if (!isOpen(poll, now)) return translate('마감됨');
-    return poll.deadline ? translate('{0} 마감', undefined, {'0': `${shortDate(poll.deadline)} · ${formatTime(poll.deadline)}`}) : translate('마감 없음');
-}
 export function Polls() {
     const { t } = useI18n();
     const app = useApp();
@@ -53,10 +49,10 @@ export function Polls() {
     const active = useMemo(() => sortOpenPolls(app.polls, app.votes, app.user?.id, app.canParticipate, app.now), [app.polls, app.votes, app.user?.id, app.canParticipate, app.now]);
     const past = useMemo(() => app.polls.filter(p => !isOpen(p, app.now)).sort((a, b) => b.createdAt.localeCompare(a.createdAt)), [app.polls, app.now]);
     const visible = tab === 'open' ? active : past;
-    // Past results are not needed while looking at ongoing polls (and vice versa).
-    const bestWindows = useMemo(() => new Map(visible.map(poll => [poll.id, getBestPollAvailability(poll, voteGroups.get(poll.id) ?? [])])), [visible, voteGroups]);
+    const { limit, showMore } = useListLimit(tab, 12);
+    const shown = useMemo(() => visible.slice(0, limit), [visible, limit]);
+    const bestWindows = useMemo(() => new Map(shown.map(poll => [poll.id, getBestPollAvailability(poll, voteGroups.get(poll.id) ?? [])])), [shown, voteGroups]);
     const activeCount = useMemo(() => app.members.filter(m => m.status === 'active').length, [app.members]);
-    const membersById = useMemo(() => new Map(app.members.map(member => [member.id, member])), [app.members]);
     const closeDetail = () => { const next = new URLSearchParams(params); next.delete('poll'); setParams(next, { replace: true }); };
     const openDetail = (poll: Poll) => { const next = new URLSearchParams(params); next.set('poll', poll.id); setParams(next); };
     useEffect(() => {
@@ -92,21 +88,26 @@ export function Polls() {
       <button className={`tab ${tab === 'open' ? 'active' : ''}`} aria-pressed={tab === 'open'} onClick={() => setTab('open')}>{t("진행 중")}<span>{active.length}</span></button>
       <button className={`tab ${tab === 'past' ? 'active' : ''}`} aria-pressed={tab === 'past'} onClick={() => setTab('past')}>{t("지난 투표")}<span>{past.length}</span></button>
     </div>
-    {visible.length ? <div className="poll-grid">{visible.map(poll => {
+    {visible.length ? <div className="poll-grid">{shown.map(poll => {
                 const votes = voteGroups.get(poll.id) ?? [];
                 const ownVote = votes.find(v => v.memberId === app.user?.id);
                 const staleVote = ownVote?.slotIds.some(id => !poll.slotIds.includes(id));
                 const first = bestWindows.get(poll.id);
-                const total = activeCount;
-                const participating = votes.map(v => membersById.get(v.memberId)).filter((m): m is NonNullable<typeof m> => !!m);
+                const open = isOpen(poll, app.now);
+                const canVote = open && app.canParticipate;
                 return <button className="card poll-card" key={poll.id} onClick={() => openDetail(poll)}>
-        <div className="poll-card-top"><Badge tone={poll.status === 'confirmed' ? 'green' : isOpen(poll, app.now) ? 'blue' : 'gray'}>{poll.status === 'confirmed' ? t("일정 확정") : isOpen(poll, app.now) ? t("투표 중") : t("마감")}</Badge>{poll.status !== 'confirmed' && <span className="poll-deadline">{isOpen(poll, app.now) && <Clock3 size={13}/>}{deadlineLabel(poll, app.now)}</span>}</div>
+        <div className="poll-card-top"><Badge tone={poll.status === 'confirmed' ? 'green' : open ? 'blue' : 'gray'}>{poll.status === 'confirmed' ? t("일정 확정") : open ? t("투표 중") : t("마감됨")}</Badge>{open && poll.deadline && <span className="poll-deadline"><Clock3 size={13}/>{t("{0} 마감", { "0": `${shortDate(poll.deadline)} · ${formatTime(poll.deadline)}` })}</span>}</div>
         <h2>{poll.title}</h2>{poll.description && <p className="poll-card-description">{poll.description}</p>}
-        {first ? <div className="poll-best"><Trophy size={16}/><div><span>{t("가장 많은 인원이 가능한 시간")}</span><strong>{shortDate(first.date)} · {first.start}–{first.end}<em>{first.memberIds.length}{t("명")}</em></strong></div></div> : <div className="poll-best poll-best-empty"><BarChart3 size={18}/><span>{t("첫 번째 가능한 시간을 알려 주세요")}</span></div>}
-        <div className="poll-progress"><div style={{ width: `${total ? Math.min(votes.length / total * 100, 100) : 0}%` }}/></div>
-        <div className="poll-card-bottom"><div className="poll-avatar-stack">{participating.slice(0, 4).map(member => <Avatar key={member.id} member={member} size={27}/>)}<span>{votes.length}<span className="muted"> / {total}{t("명 참여")}</span></span></div><span className={ownVote ? 'poll-voted' : 'poll-vote-cta'}>{ownVote ? staleVote && isOpen(poll) ? <>{t("선택 확인")}<ChevronRight size={15}/></> : <><Check size={14}/>{t("참여 완료")}</> : isOpen(poll) && app.canParticipate ? <>{t("참여하기")}<ArrowRight size={15}/></> : <>{t("결과 보기")}<ChevronRight size={15}/></>}</span></div>
+        {first ? <div className="poll-best"><Trophy size={16}/><div><span>{t("가장 많은 인원이 가능한 시간")}</span><strong>{shortDate(first.date)} · {first.start}–{first.end}<em>{first.memberIds.length}{t("명")}</em></strong></div></div> : null}
+        <div className="poll-card-bottom">
+          <span className="poll-card-participation"><Users size={15} aria-hidden="true"/>{votes.length} / {activeCount}{t("명 참여")}</span>
+          {!canVote ? <span className="poll-card-results">{t("결과 보기")}<ChevronRight size={15}/></span>
+            : ownVote && !staleVote ? <span className="poll-voted"><Check size={14}/>{t("참여 완료")}</span>
+            : <span className="poll-vote-cta">{t(staleVote ? "선택 확인" : "참여하기")}<ArrowRight size={15}/></span>}
+        </div>
       </button>;
             })}</div> : <EmptyState icon={ListChecks} title={tab === 'open' ? t("진행 중인 투표가 없어요") : t("지난 투표가 없어요")} action={app.canCreatePoll && tab === 'open' ? <Button icon={Plus} onClick={() => setEditing('new')}>{t("투표 만들기")}</Button> : undefined}/>}
+    <ListMore total={visible.length} limit={limit} onMore={showMore}/>
     {selected && !editing && !deleting && !confirming && <PollDetail poll={selected} onClose={closeDetail} onEdit={() => { closeDetail(); setEditing(selected); }} onDelete={() => { closeDetail(); setDeleting(selected); }} onConfirm={range => { closeDetail(); setConfirming({ poll: selected, range }); }} onStatus={() => changeStatus(selected)} busy={busy}/>}
     {editing && <PollEditor poll={editing === 'new' ? undefined : editing} onClose={() => setEditing(null)} onSaved={poll => { setEditing(null); setTab('open'); openDetail(poll); }}/>}
     {confirming && <ConfirmPoll poll={confirming.poll} range={confirming.range} onClose={() => setConfirming(null)}/>}
@@ -164,9 +165,12 @@ function PollDetail({ poll, onClose, onEdit, onDelete, onConfirm, onStatus, busy
         const names = new Map(app.members.map(member => [member.id, member.name]));
         return new Map([...gridIndex.voters].map(([id, voters]) => [id, voters.map(vote => names.get(vote.memberId) ?? t('멤버')).join(', ') || t('선택한 사람이 없어요')]));
     }, [gridIndex, app.members, t]);
-    const open = isOpen(poll);
+    const open = isOpen(poll, app.now);
     const interactive = open && app.canParticipate;
-    const draft = useDraftClose(interactive && draftSignature(selected, unavailable) !== savedDraft, saving || busy, onClose);
+    const changed = draftSignature(selected, unavailable) !== savedDraft;
+    const staleVote = ownVote?.slotIds.some(id => !poll.slotIds.includes(id));
+    const canSave = (selected.length > 0 || unavailable) && (!ownVote || changed || staleVote);
+    const draft = useDraftClose(interactive && changed, saving || busy, onClose);
     const confirm = (range?: PollAvailabilityWindow) => draft.guard(() => onConfirm(range));
     const manageable = canManage(poll, app.user?.id, app.isAdmin, app.canCreatePoll) && poll.status !== 'confirmed';
     const finishDrag = (cancel = false) => {
@@ -292,7 +296,7 @@ function PollDetail({ poll, onClose, onEdit, onDelete, onConfirm, onStatus, busy
     },[interactive,saving,busy,poll.id,poll.slots,shareOpen]);
     const participantIds = new Set(votes.map(v => v.memberId));
     const waiting = app.members.filter(m => m.status === 'active' && !participantIds.has(m.id));
-    const save = async () => { setSaving(true); try {
+    const save = async () => { if (!canSave || saving || busy) return; setSaving(true); try {
         await app.saveVote(poll.id, selected);
         setSavedDraft(draftSignature(selected, unavailable));
         toast('가능한 시간을 저장했어요.');
@@ -304,25 +308,27 @@ function PollDetail({ poll, onClose, onEdit, onDelete, onConfirm, onStatus, busy
         setSaving(false);
     } };
     if (shareOpen) return <InviteShare poll={poll} onClose={() => setShareOpen(false)}/>;
-    return <><Modal title={poll.title} onClose={draft.close} busy={saving || busy} wide className="poll-detail-modal"
+    return <><Modal title={poll.title} onClose={draft.close} busy={saving || busy} wide className={`poll-detail-modal${times.length >= 5 ? ' poll-detail-tall' : ''}`}
       headerActions={<><Button iconOnly variant="ghost" icon={Share2} aria-label={t("투표 공유")} title={t("투표 공유")} disabled={busy || saving} onClick={() => setShareOpen(true)}>{t("공유")}</Button>
         {manageable && <ActionMenu label={t('투표 메뉴')} disabled={busy || saving} actions={[
           {label:t('투표 수정'),icon:Pencil,onSelect:()=>draft.guard(onEdit)},
           {label:t(open ? '투표 마감' : '다시 열기'),icon:open ? LockKeyhole : RotateCcw,onSelect:()=>draft.guard(onStatus)},
           {label:t('투표 삭제'),icon:Trash2,onSelect:()=>draft.guard(onDelete),danger:true},
         ]}/>}</>}
-      footer={<div className="poll-detail-footer"><div className="poll-detail-actions">
+      footer={<div className="poll-detail-footer">
+      {interactive && <button className={`poll-unavailable ${unavailable ? 'active' : ''}`} aria-pressed={unavailable} onClick={() => { setUnavailable(!unavailable); setSelected([]); }} disabled={saving || busy}><span className="poll-check-box">{unavailable && <Check size={13}/>}</span>{t("가능한 시간이 없어요")}</button>}
+      <div className="poll-detail-actions">
         {app.isAdmin && poll.status !== 'confirmed' && <Button iconOnly variant="secondary" icon={CalendarCheck} onClick={() => confirm()} disabled={busy || saving}>{t("일정 확정")}</Button>}
-        {interactive ? <Button iconOnly icon={Save} loading={saving} disabled={(!selected.length && !unavailable) || busy} onClick={save}>{ownVote ? t("선택 수정하기") : t("선택 저장하기")}</Button> : <Button icon={X} iconOnly variant="secondary" onClick={draft.close}>{t("닫기")}</Button>}
+        {interactive ? <Button iconOnly icon={Save} loading={saving} disabled={!canSave || busy} onClick={save}>{ownVote ? t("선택 수정하기") : t("선택 저장하기")}</Button> : <Button icon={X} iconOnly variant="secondary" onClick={draft.close}>{t("닫기")}</Button>}
       </div></div>}>
     <div className="poll-detail-meta"><Badge tone={poll.status === 'confirmed' ? 'green' : open ? 'blue' : 'gray'}>{poll.status === 'confirmed' ? t("일정 확정") : open ? t("투표 중") : t("마감")}</Badge><span><Clock3 size={14}/>{poll.deadline ? <>{formatDate(poll.deadline)} {t("{0} 마감", {"0":formatTime(poll.deadline)})}</> : t("마감 없음")}</span></div>
     {poll.description && <p className="poll-detail-description">{poll.description}</p>}
-    {interactive && ownVote?.slotIds.some(id => !poll.slotIds.includes(id)) && <p className="poll-vote-changed">{t("후보 시간이 변경됐어요. 선택을 확인하고 다시 저장해 주세요.")}</p>}
-    {poll.status === 'confirmed' && poll.eventId && <a className="poll-confirmed-link" href={`/calendar?event=${encodeURIComponent(poll.eventId)}`}><CalendarCheck size={20}/><span>{t("확정된 일정 확인하기")}</span><ChevronRight size={17}/></a>}
+    {interactive && staleVote && <p className="poll-vote-changed">{t("후보 시간이 변경됐어요. 선택을 확인하고 다시 저장해 주세요.")}</p>}
+    {poll.status === 'confirmed' && poll.eventId && <Link className="poll-confirmed-link" to={`/calendar?event=${encodeURIComponent(poll.eventId)}`}><CalendarCheck size={20}/><span>{t("확정된 일정 확인하기")}</span><ChevronRight size={17}/></Link>}
     <button className="poll-participant-toggle" onClick={() => setShowParticipants(!showParticipants)} aria-expanded={showParticipants}><Users size={16}/><span>{t("참여 현황")}<strong>{votes.length}{t("명")}</strong><span className="muted">{t(" · 미응답 {0}명", {"0":waiting.length})}</span></span><ChevronRight size={16} className={showParticipants ? 'rotated' : ''}/></button>
     {showParticipants && <div className="poll-participant-list">{votes.map(vote => { const member = app.members.find(m => m.id === vote.memberId); return <div className="poll-participant-row" key={vote.id}><Avatar member={member} name={member?.name ?? t("멤버")} size={30}/><strong>{member?.name ?? t("멤버")}</strong><span>{vote.slotIds.filter(id => poll.slotIds.includes(id)).length ? t("참여 완료") : vote.slotIds.length ? t("후보 변경 \u00B7 재응답 필요") : t("가능한 시간 없음")}</span></div>; })}{waiting.map(member => <div className="poll-participant-row" key={member.id}><Avatar member={member} size={30}/><strong>{member.name}</strong><span className="muted">{t("미응답")}</span></div>)}</div>}
     <AvailabilityResults poll={poll} votes={votes} onConfirm={confirm} disabled={busy || saving}/>
-    <div className="section-head poll-grid-heading"><div><h3>{interactive ? t("시간 선택") : t("투표 결과")}</h3><p className="muted">{interactive ? <><span className="poll-pointer-hint">{t("드래그로 선택")}</span><span className="poll-touch-hint">{t("꾹 눌러 여러 칸 선택")}</span></> : t("{0}명이 응답했어요.", { "0": votes.length })}</p></div><div className="poll-grid-controls"><span className="poll-grid-legend"><i />{t("가능 인원")}</span></div></div>
+    <div className="section-head poll-grid-heading"><div><h3>{interactive ? t("시간 선택") : t("투표 결과")}</h3></div><div className="poll-grid-controls">{interactive && <span className="muted poll-grid-instruction"><span className="poll-pointer-hint">{t("드래그로 선택")}</span><span className="poll-touch-hint">{t("꾹 눌러 여러 칸 선택")}</span></span>}<span className="poll-grid-legend"><i />{t("가능 인원")}</span></div></div>
     <div ref={grid} className="poll-time-scroll"><table className="poll-time-table"><thead className={interactive ? 'has-day-toggles' : undefined}><tr><th scope="col">{t("시간")}</th>{dates.map(date => {
             const ids = gridIndex.dayIds.get(date) ?? [];
             const all = ids.length > 0 && ids.every(id => selectedIds.has(id));
@@ -347,8 +353,6 @@ function PollDetail({ poll, onClose, onEdit, onDelete, onConfirm, onStatus, busy
                     } toggleSlot(slot.id); }} aria-pressed={chosen} aria-label={t("{0}, {1}명 가능{2}", { "0": slotLabel(slot), "1": count, "2": chosen ? t(", 선택됨") : '' })} title={voterNames.get(slot.id)}>{chosen && <Check className="poll-cell-selected" size={12} aria-hidden="true"/>}<strong>{count}</strong></button></td>;
                 })}</tr>;
         })}</tbody></table></div>
-    {interactive && <button className={`poll-unavailable ${unavailable ? 'active' : ''}`} aria-pressed={unavailable} onClick={() => { setUnavailable(!unavailable); setSelected([]); }} disabled={saving}><span className="poll-check-box">{unavailable && <Check size={13}/>}</span>{t("가능한 시간이 없어요")}</button>}
-
   </Modal>{draft.confirmation}</>;
 }
 function AvailabilityResults({ poll, votes, onConfirm, disabled }: {

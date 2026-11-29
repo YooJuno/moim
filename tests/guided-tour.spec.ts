@@ -56,8 +56,13 @@ for(const viewport of [{name:'desktop',width:1440,height:1000},{name:'mobile',wi
       await page.goto('/profile');
       await page.getByRole('button',{name:'저장하기',exact:true}).click();
       await page.evaluate(()=>{const data=JSON.parse(localStorage.getItem('moim-demo-v1')!);const member=data.members.find((item:{id:string})=>item.id==='demo-me');member.role='member';member.canCreatePoll=false;localStorage.setItem('moim-demo-v1',JSON.stringify(data));});
+      await page.route('**/src/components/GuidedTour.tsx*', async route => {
+        const response = await route.fetch();
+        const body = await response.text();
+        expect(body).toContain('app.isDemo');
+        await route.fulfill({ response, body: body.replaceAll('app.isDemo', 'false') });
+      });
       await page.reload();
-      await page.evaluate(()=>window.dispatchEvent(new CustomEvent('moim:start-tour')));
       const seen:string[]=[];const descriptions:string[]=[];
       for(let i=0;i<15;i++){
         const dialog=tour(page);await expect(dialog).toBeVisible();const id=(await dialog.getAttribute('data-tour-step'))!;seen.push(id);descriptions.push(await dialog.innerText());

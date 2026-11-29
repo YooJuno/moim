@@ -1,18 +1,19 @@
 import { getLocale } from "../lib/i18n";
 import { useI18n } from "../lib/preferences";
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDownLeft, ArrowUpRight, ChevronLeft, ChevronRight, Download, ImagePlus, LoaderCircle, Pencil, Plus, ReceiptText, Search, Trash2, Upload, Wallet, X, ZoomIn, ZoomOut, Save } from 'lucide-react';
 import { useApp } from '../lib/store';
-import { BankImport } from '../components/BankImport';
 import { GroupBankAccount } from '../components/GroupBankAccount';
 import { validatePhotoFile } from '../lib/image-upload';
 import type { LedgerEntry, Receipt } from '../lib/types';
 import { errorMessage, formatDate, memberName, today, uid } from '../lib/utils';
 import { Badge, Button, EmptyState, Field, IconButton, Modal, PageHeader, useToast } from '../components/ui';
+import { ListMore, useListLimit } from '../components/ListMore';
 import { useDraftClose } from '../components/useDraftClose';
 import { saveFile } from '../native/files';
 import './community.css';
 import './ledger-notes.css';
+const BankImport = lazy(() => import('../components/BankImport').then(module => ({ default: module.BankImport })));
 const ledgerCategories = ['회비', '식비', '대관', '준비물', '기타'];
 let moneyLocale = '', moneyFormatter: Intl.NumberFormat;
 const money = (amount: number) => { const locale = getLocale(); if (moneyLocale !== locale) { moneyLocale = locale; moneyFormatter = new Intl.NumberFormat(locale); } return moneyFormatter.format(amount); };
@@ -30,14 +31,19 @@ export function Ledger() {
     const [editor, setEditor] = useState<LedgerEntry | 'new' | null>(null);
     const [importOpen, setImportOpen] = useState(false);
     const [receiptEntry, setReceiptEntry] = useState<LedgerEntry | null>(null);
-    const balance = app.ledger.reduce((total, item) => total + (item.type === 'income' ? item.amount : -item.amount), 0);
+    const balance = useMemo(() => app.ledger.reduce((total, item) => total + (item.type === 'income' ? item.amount : -item.amount), 0), [app.ledger]);
     const monthly = useMemo(() => app.ledger.filter(item => allMonths || item.date.startsWith(month)), [app.ledger, allMonths, month]);
-    const income = monthly.filter(item => item.type === 'income').reduce((total, item) => total + item.amount, 0);
-    const expense = monthly.filter(item => item.type === 'expense').reduce((total, item) => total + item.amount, 0);
+    const { income, expense } = useMemo(() => {
+        const totals = { income: 0, expense: 0 };
+        for (const entry of monthly) totals[entry.type] += entry.amount;
+        return totals;
+    }, [monthly]);
+    const { limit, showMore } = useListLimit(`${allMonths ? 'all' : month}:${type}:${search.trim()}`, 30);
     const entries = useMemo(() => {
         const terms = search.trim().normalize('NFKC').toLowerCase().replace(/[,₩]/g, '').split(/\s+/).filter(Boolean);
         return monthly.filter(item => {
             if (type !== 'all' && item.type !== type) return false;
+            if (!terms.length) return true;
             const text = `${item.description} ${item.memo ?? ''} ${item.category} ${item.amount} ${item.memberId ? memberName(app.members, item.memberId) : ''}`.normalize('NFKC').toLowerCase().replaceAll(',', '');
             return terms.every(term => text.includes(term.replace(/(\d)원$/, '$1')));
         }).sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt));
@@ -50,14 +56,17 @@ export function Ledger() {
     return <div className="page ledger-page"><PageHeader title={t("회계 장부")} action={<div className="ledger-header-actions"><Button iconOnly variant="secondary" icon={Download} onClick={download}>{t("내보내기")}</Button>{canManage && <Button iconOnly className="ledger-import-trigger" variant="secondary" icon={Upload} onClick={() => setImportOpen(true)}>{t("엑셀 가져오기")}</Button>}{canManage && <Button iconOnly icon={Plus} onClick={() => setEditor('new')}>{t("내역 추가")}</Button>}</div>}/>
     <GroupBankAccount/>
     <div className="ledger-summary-grid"><div className="card ledger-summary ledger-balance"><div><span className="ledger-summary-icon"><Wallet size={22}/></span><span>{t("현재 잔액")}</span></div><strong>{money(balance)}<small>{t("원")}</small></strong><span>{t("전체 수입 \u2212 전체 지출")}</span></div><div className="card ledger-summary"><div><span className="ledger-summary-icon income"><ArrowDownLeft size={21}/></span><span>{allMonths ? t("전체 수입") : t("선택 기간 수입")}</span></div><strong className="ledger-income">{money(income)}<small>{t("원")}</small></strong><span>{allMonths ? t("전체 기간") : monthLabel(month)}</span></div><div className="card ledger-summary"><div><span className="ledger-summary-icon expense"><ArrowUpRight size={21}/></span><span>{allMonths ? t("전체 지출") : t("선택 기간 지출")}</span></div><strong className="ledger-expense">{money(expense)}<small>{t("원")}</small></strong><span>{allMonths ? t("전체 기간") : monthLabel(month)}</span></div></div>
-    <div className="ledger-toolbar"><div className="ledger-month-selector"><IconButton label={t("이전 달")} icon={ChevronLeft} onClick={() => moveMonth(-1)}/><strong>{allMonths ? t("전체 내역") : monthLabel(month)}</strong><IconButton label={t("다음 달")} icon={ChevronRight} onClick={() => moveMonth(1)}/><button className={`ledger-all-months ${allMonths ? 'active' : ''}`} onClick={() => setAllMonths(!allMonths)}>{allMonths ? t("월별 보기") : t("전체 보기")}</button></div><div className="tabs" aria-label={t("수입과 지출 필터")}>{(['all', 'income', 'expense'] as const).map(key => <button key={key} className={`tab ${type === key ? 'active' : ''}`} onClick={() => setType(key)}>{key === 'all' ? t("전체") : key === 'income' ? t("수입") : t("지출")}</button>)}</div></div>
+    <div className="ledger-toolbar"><div className="ledger-month-selector"><IconButton label={t("이전 달")} icon={ChevronLeft} onClick={() => moveMonth(-1)}/><strong>{allMonths ? t("전체 내역") : monthLabel(month)}</strong><IconButton label={t("다음 달")} icon={ChevronRight} onClick={() => moveMonth(1)}/><button className={`ledger-all-months ${allMonths ? 'active' : ''}`} onClick={() => setAllMonths(!allMonths)}>{allMonths ? t("월별 보기") : t("전체 보기")}</button></div><div className="tabs" aria-label={t("수입과 지출 필터")}>{(['all', 'income', 'expense'] as const).map(key => <button key={key} className={`tab ${type === key ? 'active' : ''}`} aria-pressed={type === key} onClick={() => setType(key)}>{key === 'all' ? t("전체") : key === 'income' ? t("수입") : t("지출")}</button>)}</div></div>
     <div className="ledger-search"><Search size={17} aria-hidden="true"/><input type="search" aria-label={t("회계 검색")} placeholder={t("내역·비고·금액 검색")} value={search} onChange={event=>setSearch(event.target.value)}/>{search && <IconButton label={t("검색 지우기")} icon={X} onClick={()=>setSearch('')}/>}</div>
     <div className={`card ledger-list ${canManage ? 'is-manageable' : ''}`}><div className="ledger-list-head"><span>{t("날짜")}</span><span>{t("내역")}</span><span>{t("금액")}</span>{canManage && <span />}</div>
-      {entries.map(item => <div className={`ledger-row ${canManage ? 'manageable' : ''}`} key={item.id}><span className="ledger-date">{formatDate(item.date, { month: '2-digit', day: '2-digit' })}<small>{formatDate(item.date, { weekday: 'short' })}</small></span><div className="ledger-entry-description"><span className={`ledger-entry-icon ${item.type}`}>{item.type === 'income' ? <ArrowDownLeft size={18}/> : <ArrowUpRight size={18}/>}</span><div><strong>{item.description}</strong>{item.memo && <p className="ledger-entry-memo" title={item.memo}>{item.memo}</p>}<div><Badge tone={item.type === 'income' ? 'blue' : 'gray'}>{item.type === 'income' ? t("수입") : t("지출")}</Badge><span>{ledgerCategories.includes(item.category) ? t(item.category) : item.category}</span>{item.memberId && <span className="ledger-entry-member">{memberName(app.members,item.memberId)}</span>}{item.hasReceipt && <IconButton label={t("영수증 보기")} icon={ReceiptText} onClick={() => setReceiptEntry(item)}/>}</div></div></div><strong className={`ledger-amount ${item.type === 'income' ? 'ledger-income' : 'ledger-expense'}`}>{item.type === 'income' ? '+' : '−'}{money(item.amount)}<small>{t("원")}</small></strong>{canManage && <button className="ledger-edit" onClick={() => setEditor(item)} aria-label={t("{0} 수정", { "0": item.description })} title={t("수정")}><Pencil size={16} aria-hidden="true"/></button>}</div>)}
-      {entries.length === 0 && <EmptyState icon={search.trim() ? Search : ReceiptText} title={t(search.trim() ? "검색 결과가 없어요" : "선택한 기간에 내역이 없어요")} action={search.trim() ? <Button variant="secondary" icon={X} onClick={()=>setSearch('')}>{t("검색 지우기")}</Button> : !allMonths && app.ledger.length ? <Button variant="secondary" onClick={()=>setAllMonths(true)}>{t("전체 보기")}</Button> : canManage ? <Button icon={Plus} onClick={() => setEditor('new')}>{t("내역 추가")}</Button> : undefined}/> }
+      {entries.slice(0, limit).map(item => <div className={`ledger-row ${canManage ? 'manageable' : ''}`} key={item.id}><span className="ledger-date">{formatDate(item.date, { month: '2-digit', day: '2-digit' })}<small>{formatDate(item.date, { weekday: 'short' })}</small></span><div className="ledger-entry-description"><span className={`ledger-entry-icon ${item.type}`}>{item.type === 'income' ? <ArrowDownLeft size={18}/> : <ArrowUpRight size={18}/>}</span><div><strong>{item.description}</strong>{item.memo && <p className="ledger-entry-memo" title={item.memo}>{item.memo}</p>}<div><Badge tone={item.type === 'income' ? 'blue' : 'gray'}>{item.type === 'income' ? t("수입") : t("지출")}</Badge><span>{ledgerCategories.includes(item.category) ? t(item.category) : item.category}</span>{item.memberId && <span className="ledger-entry-member">{memberName(app.members,item.memberId)}</span>}{item.hasReceipt && <IconButton label={t("영수증 보기")} icon={ReceiptText} onClick={() => setReceiptEntry(item)}/>}</div></div></div><strong className={`ledger-amount ${item.type === 'income' ? 'ledger-income' : 'ledger-expense'}`}>{item.type === 'income' ? '+' : '−'}{money(item.amount)}<small>{t("원")}</small></strong>{canManage && <button className="ledger-edit" onClick={() => setEditor(item)} aria-label={t("{0} 수정", { "0": item.description })} title={t("수정")}><Pencil size={16} aria-hidden="true"/></button>}</div>)}
+      {entries.length === 0 && <EmptyState icon={search.trim() ? Search : ReceiptText} title={t(search.trim() ? "검색 결과가 없어요" : "선택한 기간에 내역이 없어요")} action={search.trim() ? <Button variant="secondary" icon={X} onClick={()=>setSearch('')}>{t("검색 지우기")}</Button> : canManage ? <Button icon={Plus} onClick={() => setEditor('new')}>{t("내역 추가")}</Button> : undefined}/> }
+      <ListMore total={entries.length} limit={limit} onMore={showMore}/>
       {entries.length > 0 && <div className="ledger-list-footer"><span>{t("총 {0}건", {"0":entries.length})}</span><span>{t("선택 기간 수입")}<strong>{money(income)}{t("원")}</strong><i>·</i>{t("지출")}<strong>{money(expense)}{t("원")}</strong></span></div>}
     </div>
-    {importOpen && <BankImport onClose={() => setImportOpen(false)} onSaved={() => { setImportOpen(false); setAllMonths(true); setType('all'); }}/>}
+    {importOpen && <Suspense fallback={<Modal title={t("엑셀 가져오기")} onClose={() => setImportOpen(false)}><LoaderCircle className="spin" size={20} role="status" aria-label={t("불러오는 중")}/></Modal>}>
+      <BankImport onClose={() => setImportOpen(false)} onSaved={() => { setImportOpen(false); setAllMonths(true); setType('all'); }}/>
+    </Suspense>}
     {editor && <LedgerEditor entry={editor === 'new' ? undefined : editor} onClose={() => setEditor(null)}/>}
     {receiptEntry && <ViewReceiptModal entry={receiptEntry} onClose={() => setReceiptEntry(null)}/>}
   </div>;

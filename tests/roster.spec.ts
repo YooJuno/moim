@@ -19,7 +19,7 @@ for(const viewport of [{name:'desktop',width:1440,height:1000},{name:'mobile',wi
   test.describe(`명단과 내 정보 ${viewport.name}`,()=>{
     test.use({viewport:{width:viewport.width,height:viewport.height}});
 
-    test('오프라인 멤버 추가와 생일·직책 편집은 유지되고 개인정보는 제한된다',async({page})=>{
+    test('관리자가 명단을 편집하고 일반 멤버는 연락처를 읽을 수 있다',async({page})=>{
       const dialog=await addRoster(page,'샘플 명단원','010-0000-9911');
       await page.getByRole('textbox',{name:'생일',exact:true}).click();
       const picker=page.getByRole('dialog',{name:'생일 선택',exact:true});
@@ -53,10 +53,14 @@ for(const viewport of [{name:'desktop',width:1440,height:1000},{name:'mobile',wi
       await page.evaluate(()=>{const data=JSON.parse(localStorage.getItem('moim-demo-v1')!);const me=data.members.find((member:{id:string})=>member.id==='demo-me');me.role='member';me.canCreatePoll=false;localStorage.setItem('moim-demo-v1',JSON.stringify(data));});
       await page.goto('/members');
       await page.getByLabel('멤버 이름 검색').fill('샘플 명단원');
-      await expect(page.getByText('010-0000-9911',{exact:true})).toHaveCount(0);
+      await expect(page.getByText('010-0000-9911',{exact:true})).toBeVisible();
       await page.locator('.member-row').filter({hasText:'샘플 명단원'}).getByRole('button',{name:/샘플 명단원/}).first().click();
-      await expect(page.getByRole('dialog').getByRole('textbox',{name:'생일',exact:true})).toHaveCount(0);
-      await expect(page.getByRole('dialog').getByLabel('전화번호')).toHaveCount(0);
+      const readOnly = page.getByRole('dialog');
+      const phone = readOnly.getByRole('textbox', { name: '전화번호', exact: true });
+      await expect(phone).toHaveValue('010-0000-9911');
+      await expect(phone).not.toBeEditable();
+      await expect(readOnly.getByRole('textbox', { name: '거주 지역', exact: true })).toHaveValue('서울 테스트구');
+      await expect(readOnly.getByRole('button', { name: '저장', exact: true })).toHaveCount(0);
       expect(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth)).toBe(true);
     });
 
