@@ -1,4 +1,6 @@
 import { expect, test } from '@playwright/test';
+import jsQR from 'jsqr';
+import { readFile } from 'node:fs/promises';
 
 test.beforeEach(async ({ page }) => {
   await page.clock.setFixedTime(new Date('2026-10-24T12:00:00+09:00'));
@@ -26,6 +28,16 @@ for (const width of [390, 1440]) {
     await expect(page.getByRole('dialog')).toHaveCount(1);
     const url = `${new URL(page.url()).origin}/polls?poll=poll-weekend`;
     await expect(sharing.getByRole('textbox', { name: '공유 링크' })).toHaveValue(url);
+    const pixels=await sharing.getByRole('img',{name:'공유 QR 코드',exact:true}).evaluate((element:HTMLCanvasElement)=>{
+      const {data,width,height}=element.getContext('2d')!.getImageData(0,0,element.width,element.height);
+      return {data:Array.from(data),width,height};
+    });
+    expect(jsQR(Uint8ClampedArray.from(pixels.data),pixels.width,pixels.height)?.data).toBe(url);
+    const downloadPromise=page.waitForEvent('download');
+    await sharing.getByRole('button',{name:'QR 이미지 저장',exact:true}).click();
+    const download=await downloadPromise;
+    expect(download.suggestedFilename()).toMatch(/QR\.png$/);
+    expect((await readFile((await download.path())!)).subarray(0,8).toString('hex')).toBe('89504e470d0a1a0a');
     expect(await page.evaluate(() => (window as any).__pollShares)).toEqual([]);
     await sharing.getByRole('button', { name: '카카오톡 공유', exact: true }).click();
     const messages = await page.evaluate(() => (window as any).__pollShares);

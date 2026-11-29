@@ -109,6 +109,58 @@ test('real Firebase poll confirmation atomically enrolls full-range attendees an
   await expect(page.getByRole('region',{name:'MVP 투표'}).locator('.mvp-candidate')).toHaveCount(fullIds.length-1);
 });
 
+test('a shared link requires login and complete signup, then joins without approval when open membership is enabled',async({page})=>{
+  const email='invite-join@example.com',uid=await createAccount(email),now=new Date().toISOString();
+  await environment.withSecurityRulesDisabled(async context=>{
+    const db=context.firestore(),batch=writeBatch(db);
+    batch.update(doc(db,'settings','club'),{requireApproval:false});
+    const slots=[{id:'join-slot',date:'2026-12-13',start:'13:00',end:'14:00'}];
+    batch.set(doc(db,'polls','join-poll'),{id:'join-poll',title:'초대 링크 가입 검증',description:'',slots,slotIds:['join-slot'],deadline:null,deadlineAt:null,status:'open',creatorId:leaderId,createdAt:now,updatedAt:now});
+    await batch.commit();
+  });
+  try{
+    await page.goto('/polls?poll=join-poll');
+    await expect(page.getByRole('heading',{name:'로그인',exact:true})).toBeVisible();
+    await login(page,email);
+    await page.goto('/polls?poll=join-poll');
+    await expect(page.getByRole('heading',{name:'가입 정보',exact:true})).toBeVisible();
+    await environment.withSecurityRulesDisabled(async context=>{
+      expect((await getDoc(doc(context.firestore(),'members',uid))).data()?.status).toBe('pending');
+    });
+    await page.getByRole('textbox',{name:/^이름/}).fill('김초대');
+    await page.getByRole('textbox',{name:/^전화번호/}).fill('010-1234-5678');
+    await page.getByRole('textbox',{name:/^거주 지역/}).fill('서울 중랑구');
+    await chooseBirthday(page,'02-20');
+    await page.getByRole('button',{name:'저장하고 계속',exact:true}).click();
+    const poll=page.getByRole('dialog',{name:'초대 링크 가입 검증',exact:true});
+    await expect(poll.locator('.poll-time-cell')).toBeEnabled();
+    await poll.locator('.poll-time-cell').click();
+    await poll.getByRole('button',{name:'선택 저장하기',exact:true}).click();
+    await expect(poll.getByRole('button',{name:'선택 수정하기',exact:true})).toBeVisible();
+    await environment.withSecurityRulesDisabled(async context=>{
+      const db=context.firestore();
+      expect((await getDoc(doc(db,'members',uid))).data()).toMatchObject({name:'김초대',status:'active',role:'member',canCreatePoll:false,phone:'010-1234-5678',area:'서울 중랑구',birthday:'02-20'});
+      expect((await getDoc(doc(db,'votes',`join-poll_${uid}`))).data()?.slotIds).toEqual(['join-slot']);
+    });
+    await page.reload();await expect(poll.locator('.poll-time-cell')).toBeEnabled();
+    await expect(page.locator('.pending-access')).toHaveCount(0);
+    const legacyEmail='legacy-invite@example.com',legacyId=await createAccount(legacyEmail);
+    await environment.withSecurityRulesDisabled(async context=>{
+      const db=context.firestore(),batch=writeBatch(db);
+      batch.set(doc(db,'members',legacyId),{id:legacyId,name:'기존 신청자',email:legacyEmail,role:'member',status:'pending',canCreatePoll:false,joinedAt:now,birthday:'03-15'});
+      batch.set(doc(db,'profiles',legacyId),{id:legacyId,phone:'010-1234-5678',area:'서울 중랑구'});
+      await batch.commit();
+    });
+    await login(page,legacyEmail);
+    await expect.poll(async()=>{let status:string|undefined;await environment.withSecurityRulesDisabled(async context=>{status=(await getDoc(doc(context.firestore(),'members',legacyId))).data()?.status;});return status;}).toBe('active');
+    await environment.withSecurityRulesDisabled(async context=>{
+      expect((await getDoc(doc(context.firestore(),'profiles',legacyId))).data()?.birthday).toBe('03-15');
+    });
+  }finally{
+    await environment.withSecurityRulesDisabled(async context=>{await updateDoc(doc(context.firestore(),'settings','club'),{requireApproval:true});});
+  }
+});
+
 test('open poll, event, venue and ledger editors cannot recreate records deleted in another session', async ({ page }) => {
   const now = new Date().toISOString();
   const day = new Date(); day.setDate(day.getDate() + 4);

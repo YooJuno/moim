@@ -41,6 +41,7 @@
     "@capgo/capacitor-social-login": "^8.7.13",
     "firebase": "^13.1.0",
     "lucide-react": "^0.468.0",
+    "qrcode.react": "^4.2.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "react-router-dom": "^7.0.0",
@@ -54,6 +55,7 @@
     "@types/react-dom": "^19.0.0",
     "@vitejs/plugin-react": "^6.1.2",
     "firebase-admin": "^14.5.0",
+    "jsqr": "^1.4.0",
     "typescript": "~5.8.3",
     "vite": "^8.3.5",
     "vitest": "^5.0.5"

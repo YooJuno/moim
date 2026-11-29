@@ -79,6 +79,41 @@ describe.skipIf(!enabled)('Firebase access boundaries',()=>{
     await assertSucceeds(setDoc(doc(db,'members','new'),member('new','member','pending')));
     await assertFails(updateDoc(doc(db,'members','new'),{status:'active'}));
   });
+  it('lets a complete pending account join when approval is disabled, without granting privileges',async()=>{
+    const leader=client('leader'),pending=client('pending');
+    const details={phone:'010-1234-5678',area:'서울 중랑구',birthday:'02-20'};
+    await assertFails(updateDoc(doc(client('member'),'settings','club'),{requireApproval:false}));
+    await assertFails(updateDoc(doc(leader,'settings','club'),{requireApproval:'false'}));
+    await assertSucceeds(updateDoc(doc(leader,'settings','club'),{requireApproval:false}));
+    await assertFails(setDoc(doc(client('new'),'members','new'),member('new','member','active')));
+    await assertFails(updateDoc(doc(pending,'members','pending'),{status:'active'}));
+    await assertSucceeds(updateDoc(doc(pending,'profiles','pending'),details));
+    await assertFails(updateDoc(doc(pending,'members','pending'),{status:'active',...details,role:'leader'}));
+    await assertFails(updateDoc(doc(pending,'members','pending'),{status:'active',...details,canCreatePoll:true}));
+    await assertFails(updateDoc(doc(client('rejected'),'members','rejected'),{status:'active',...details}));
+    await assertFails(updateDoc(doc(pending,'members','member'),{status:'active',...details}));
+    await assertSucceeds(updateDoc(doc(pending,'members','pending'),{status:'active',...details}));
+    expect((await getDoc(doc(pending,'members','pending'))).data()).toMatchObject({status:'active',role:'member',canCreatePoll:false});
+  });
+  it('keeps incomplete profiles pending and requires approval again when enabled',async()=>{
+    const leader=client('leader'),pending=client('pending');
+    await updateDoc(doc(leader,'settings','club'),{requireApproval:false});
+    for(const details of [
+      {phone:'',area:'서울 중랑구',birthday:'02-20'},
+      {phone:'123',area:'서울 중랑구',birthday:'02-20'},
+      {phone:'010-1234-5678',area:' ',birthday:'02-20'},
+    ]){
+      await updateDoc(doc(pending,'profiles','pending'),details);
+      await assertFails(updateDoc(doc(pending,'members','pending'),{status:'active',...details}));
+    }
+    const details={phone:'+82 10-1234-5678',area:'서울 중랑구',birthday:'02-20'};
+    await updateDoc(doc(pending,'profiles','pending'),details);
+    await assertFails(updateDoc(doc(pending,'members','pending'),{status:'active',name:'새 멤버',...details}));
+    await updateDoc(doc(leader,'settings','club'),{requireApproval:true});
+    await assertFails(updateDoc(doc(pending,'members','pending'),{status:'active',...details}));
+    await updateDoc(doc(leader,'settings','club'),{requireApproval:false});
+    await assertSucceeds(updateDoc(doc(pending,'members','pending'),{status:'active',...details}));
+  });
   it('keeps private profile preferences separate from the shared member directory',async()=>{
     await assertSucceeds(getDoc(doc(client('member'),'profiles','member')));
     await assertSucceeds(getDoc(doc(client('leader'),'profiles','member')));
