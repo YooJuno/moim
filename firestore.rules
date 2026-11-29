@@ -328,14 +328,30 @@ service cloud.firestore {
       allow read, delete: if false;
     }
     match /rsvps/{rsvpId} {
+      function validRsvp() {
+        let data = request.resource.data;
+        return data.keys().hasOnly(['id','eventId','memberId','status','updatedAt'])
+          && data.keys().hasAll(['id','eventId','memberId','status','updatedAt'])
+          && data.id == rsvpId && data.eventId is string && data.memberId is string
+          && rsvpId == data.eventId + '_' + data.memberId
+          && data.status in ['going','notGoing'] && data.updatedAt is string;
+      }
+      function ownResponse() {
+        return request.resource.data.memberId == request.auth.uid
+          && exists(/databases/$(database)/documents/events/$(request.resource.data.eventId));
+      }
+      function initialPollAttendance() {
+        let data = request.resource.data;
+        let eventPath = /databases/$(database)/documents/events/$(data.eventId);
+        let event = getAfter(eventPath).data;
+        let poll = getAfter(/databases/$(database)/documents/polls/$(event.pollId)).data;
+        return admin() && data.status == 'going' && !exists(eventPath)
+          && event.creatorId == request.auth.uid && event.invitedMemberIds.hasAny([data.memberId])
+          && poll.status == 'confirmed' && poll.eventId == data.eventId;
+      }
       allow read: if readable();
-      allow create, update: if active()
-        && request.resource.data.keys().hasOnly(['id','eventId','memberId','status','updatedAt'])
-        && request.resource.data.keys().hasAll(['id','eventId','memberId','status','updatedAt'])
-        && request.resource.data.id == rsvpId && request.resource.data.memberId == request.auth.uid
-        && request.resource.data.eventId is string && rsvpId == request.resource.data.eventId + '_' + request.auth.uid
-        && request.resource.data.status in ['going','notGoing'] && request.resource.data.updatedAt is string
-        && exists(/databases/$(database)/documents/events/$(request.resource.data.eventId));
+      allow create: if active() && validRsvp() && (ownResponse() || initialPollAttendance());
+      allow update: if active() && validRsvp() && ownResponse();
       allow delete: if false;
     }
     match /ballots/{ballotId} {

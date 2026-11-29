@@ -171,6 +171,36 @@ describe.skipIf(!enabled)('Firebase access boundaries',()=>{
     await assertFails(batch.commit());
     expect((await getDoc(doc(db,'polls','open'))).data()!.status).toBe('open');
   });
+  it('atomically creates attendance for 25 members without allowing later admin overrides, and enables MVP voting',async()=>{
+    const ids=['member','creator','leader',...Array.from({length:22},(_,index)=>`attendee-${index}`)];
+    const db=client('leader'),id='auto-attendance',batch=writeBatch(db);
+    batch.set(doc(db,'events',id),{...event(id),pollId:'open',invitedMemberIds:ids,endAt:Timestamp.fromMillis(Date.now()-60000)});
+    batch.update(doc(db,'polls','open'),{status:'confirmed',eventId:id});
+    for(const memberId of ids)batch.set(doc(db,'rsvps',`${id}_${memberId}`),{id:`${id}_${memberId}`,eventId:id,memberId,status:'going',updatedAt:now});
+    batch.set(doc(db,'calendarSyncRequests',`${id}_leader`),{id:`${id}_leader`,eventId:id,requestedBy:'leader',status:'pending',requestedAt:serverTimestamp()});
+    await assertSucceeds(batch.commit());
+    const vote={id:`${id}_member`,eventId:id,memberId:'member',candidateId:'creator',updatedAt:now};
+    await assertSucceeds(setDoc(doc(client('member'),'mvpVotes',vote.id),vote));
+    const response=doc(client('member'),'rsvps',`${id}_member`);
+    await assertSucceeds(updateDoc(response,{status:'notGoing'}));
+    await assertFails(updateDoc(doc(db,'rsvps',`${id}_member`),{status:'going'}));
+    await assertFails(setDoc(doc(client('member'),'mvpVotes',vote.id),vote));
+    await assertFails(setDoc(doc(db,'rsvps',`${id}_treasurer`),{id:`${id}_treasurer`,eventId:id,memberId:'treasurer',status:'going',updatedAt:now}));
+  });
+  it('rejects attendance on behalf of another member without an atomic linked poll confirmation',async()=>{
+    for(const [id,actor,withPoll,status,invited] of [
+      ['no-poll','leader',false,'going',true],
+      ['wrong-actor','creator',true,'going',true],
+      ['declined','leader',true,'notGoing',true],
+      ['not-invited','leader',true,'going',false],
+    ] as const){
+      const db=client(actor),batch=writeBatch(db);
+      batch.set(doc(db,'events',id),{...event(id),...(withPoll?{pollId:'open'}:{}),invitedMemberIds:invited?['member']:[]});
+      if(withPoll)batch.update(doc(db,'polls','open'),{status:'confirmed',eventId:id});
+      batch.set(doc(db,'rsvps',`${id}_member`),{id:`${id}_member`,eventId:id,memberId:'member',status,updatedAt:now});
+      await assertFails(batch.commit());
+    }
+  });
   it('returns a confirmed poll to closed only when its linked event is deleted in the same batch',async()=>{
     const db=client('leader');
     await assertFails(updateDoc(doc(db,'polls','confirmed'),{status:'closed',eventId:deleteField()}));

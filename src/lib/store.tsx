@@ -9,7 +9,7 @@ import { auth, configurationError, db, isDemo, storage } from './firebase';
 import { createDemoData, DEMO_USER_ID } from '../data/demo';
 import { deleteDemoImage, readDemoImage, saveDemoImage } from '../data/images';
 import { clearDemoAttachments, deleteDemoAttachment, readDemoAttachment, saveDemoAttachment } from '../data/attachments';
-import type { AppContextValue, AppData, CalendarLink, EventBallot, Member, MoimEvent, Poll, Post, PostAttachment, Receipt, Rsvp, SavedPlace } from './types';
+import type { AppContextValue, AppData, CalendarLink, EventBallot, Member, MoimEvent, Poll, Post, PostAttachment, Receipt, Rsvp, SavedPlace, Vote } from './types';
 import { assemblePostAttachment, MAX_POST_FILE_CHUNKS, POST_FILE_CHUNK_BYTES, preparePostAttachment, validatePostAttachments, validatePostFiles } from './attachments';
 import type { PostFileManifest } from './attachments';
 import { MAX_POST_PHOTOS, preparePostPhoto, prepareReceipt } from './image-upload';
@@ -25,6 +25,7 @@ import type { TelemetryContext } from '../../shared/error-telemetry';
 import { useTimeBoundary } from './useTimeBoundary';
 import { isPollOpen } from './poll-list';
 import { isNativeApp } from '../native/platform';
+import { availablePollMemberIds } from '../../shared/poll-attendance';
 
 function queueCalendarSync(batch: {set:(reference:DocumentReference<DocumentData>,data:DocumentData)=>unknown}, eventId: string, memberId: string) {
   const id=`${eventId}_${memberId}`;
@@ -472,9 +473,52 @@ export function AppProvider({children}: {children: ReactNode}) {
     },
     async confirmPoll(pollId,slotId,location,endSlotId) {
       const actor=admin(),eventId=`poll-${uid()}`;
-      const build=(poll: Poll) => { if(poll.status==='confirmed') return null; const slot=poll.slots.find(item=>item.id===slotId); if(!slot) throw new Error('후보 시간이 변경됐어요. 다시 확인해 주세요.'); if(!location.trim()) throw new Error('모임 장소를 입력해 주세요.'); const endSlot=poll.slots.find(item=>item.id===(endSlotId ?? slotId)); if(!endSlot || endSlot.date!==slot.date)throw new Error('같은 날짜의 연속된 시간을 선택해 주세요.'); const candidates=poll.slots.filter(item=>item.date===slot.date).sort((a,b)=>a.start.localeCompare(b.start)); const from=candidates.findIndex(item=>item.id===slot.id),to=candidates.findIndex(item=>item.id===endSlot.id); if(to<from || candidates.slice(from,to).some((item,index)=>item.end!==candidates[from+index+1].start))throw new Error('같은 날짜의 연속된 시간을 선택해 주세요.'); const event: MoimEvent={id:eventId,title:poll.title,description:poll.description,date:slot.date,start:slot.start,end:endSlot.end,location:location.trim(),creatorId:actor.id,createdAt:new Date().toISOString(),pollId,invitedMemberIds:dataRef.current.members.filter(member=>member.status==='active'&&!member.removedAt).map(member=>member.id)}; return event; };
-      if(isDemo) { const poll=dataRef.current.polls.find(item=>item.id===pollId); if(!poll) throw new Error('투표를 찾을 수 없어요.'); const event=build(poll); if(!event) {if(!poll.eventId)throw new Error('일정을 찾을 수 없어요.');return poll.eventId;} applyDemo({...dataRef.current,events:replace(dataRef.current.events,event),polls:replace(dataRef.current.polls,{...poll,status:'confirmed',eventId:event.id,updatedAt:new Date().toISOString()})});return event.id; }
-      else {const confirmedId=await runTransaction(database(),async transaction=>{const pollRef=doc(database(),'polls',pollId);const snapshot=await transaction.get(pollRef);if(!snapshot.exists())throw new Error('투표를 찾을 수 없어요.');const current=snapshot.data() as Poll;const event=build(current);if(!event){if(!current.eventId)throw new Error('일정을 찾을 수 없어요.');return current.eventId;}transaction.set(doc(database(),'events',event.id),{...event,endAt:Timestamp.fromDate(eventEnd(event))});transaction.update(pollRef,{status:'confirmed',eventId:event.id,updatedAt:new Date().toISOString()});queueCalendarSync(transaction,event.id,actor.id);return event.id;});kickKakaoCalendarSync(confirmedId);return confirmedId;}
+      const build=(poll: Poll, members: Member[]) => {
+        if(poll.status==='confirmed') return null;
+        const slot=poll.slots.find(item=>item.id===slotId);
+        if(!slot) throw new Error('후보 시간이 변경됐어요. 다시 확인해 주세요.');
+        if(!location.trim()) throw new Error('모임 장소를 입력해 주세요.');
+        const endSlot=poll.slots.find(item=>item.id===(endSlotId ?? slotId));
+        if(!endSlot || endSlot.date!==slot.date)throw new Error('같은 날짜의 연속된 시간을 선택해 주세요.');
+        const candidates=poll.slots.filter(item=>item.date===slot.date).sort((a,b)=>a.start.localeCompare(b.start));
+        const from=candidates.findIndex(item=>item.id===slot.id),to=candidates.findIndex(item=>item.id===endSlot.id);
+        if(to<from || candidates.slice(from,to).some((item,index)=>item.end!==candidates[from+index+1].start))throw new Error('같은 날짜의 연속된 시간을 선택해 주세요.');
+        const event: MoimEvent={id:eventId,title:poll.title,description:poll.description,date:slot.date,start:slot.start,end:endSlot.end,location:location.trim(),creatorId:actor.id,createdAt:new Date().toISOString(),pollId,invitedMemberIds:members.filter(member=>member.status==='active'&&!member.removedAt).map(member=>member.id)};
+        return event;
+      };
+      const attendance=(event: MoimEvent,poll: Poll,votes: Vote[],members: Member[]): Rsvp[] => availablePollMemberIds(event,poll,votes,members)
+        .map(memberId=>({id:`${event.id}_${memberId}`,eventId:event.id,memberId,status:'going',updatedAt:event.createdAt}));
+      if(isDemo) {
+        const current=dataRef.current,poll=current.polls.find(item=>item.id===pollId);
+        if(!poll) throw new Error('투표를 찾을 수 없어요.');
+        const event=build(poll,current.members);
+        if(!event) {if(!poll.eventId)throw new Error('일정을 찾을 수 없어요.');return poll.eventId;}
+        applyDemo({...current,events:replace(current.events,event),polls:replace(current.polls,{...poll,status:'confirmed',eventId:event.id,updatedAt:event.createdAt}),rsvps:[...current.rsvps,...attendance(event,poll,current.votes,current.members)]});
+        return event.id;
+      }
+      // Read each member and vote again inside the transaction so a concurrent
+      // availability change retries confirmation before creating any attendance.
+      const memberRefs=(await getDocs(query(collection(database(),'members'),where('status','==','active')))).docs.map(snapshot=>snapshot.ref);
+      const confirmedId=await runTransaction(database(),async transaction=>{
+        const pollRef=doc(database(),'polls',pollId),snapshot=await transaction.get(pollRef);
+        if(!snapshot.exists())throw new Error('투표를 찾을 수 없어요.');
+        const current=snapshot.data() as Poll;
+        if(current.status==='confirmed'){if(!current.eventId)throw new Error('일정을 찾을 수 없어요.');return current.eventId;}
+        const memberSnapshots=await Promise.all(memberRefs.map(reference=>transaction.get(reference)));
+        const members=memberSnapshots.filter(item=>item.exists()).map(item=>item.data() as Member).filter(member=>member.status==='active'&&!member.removedAt);
+        const voteSnapshots=await Promise.all(members.map(member=>transaction.get(doc(database(),'votes',`${pollId}_${member.id}`))));
+        const votes=voteSnapshots.filter(item=>item.exists()).map(item=>item.data() as Vote);
+        const event=build(current,members)!;
+        const rsvps=attendance(event,current,votes,members);
+        if(rsvps.length>450)throw new Error('참석자가 많은 일정이에요. 관리자 데이터 도구에서 확정해 주세요.');
+        transaction.set(doc(database(),'events',event.id),{...event,endAt:Timestamp.fromDate(eventEnd(event))});
+        transaction.update(pollRef,{status:'confirmed',eventId:event.id,updatedAt:event.createdAt});
+        for(const rsvp of rsvps)transaction.set(doc(database(),'rsvps',rsvp.id),rsvp);
+        queueCalendarSync(transaction,event.id,actor.id);
+        return event.id;
+      });
+      kickKakaoCalendarSync(confirmedId);
+      return confirmedId;
     },
     async saveBallot(ballot,editing=false) {
       const actor=active();const old=dataRef.current.ballots.find(item=>item.id===ballot.id);

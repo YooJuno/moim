@@ -109,7 +109,7 @@ test('shared times, day override, voting, editing, confirmation and RSVP retain 
   await expect(page.getByRole('dialog')).toHaveCount(0);
   const replacement=await page.evaluate(id=>{const data=JSON.parse(localStorage.getItem('moim-demo-v1')!);const eventId=data.polls.find((poll:{id:string})=>poll.id===id).eventId;return {eventId,rsvps:data.rsvps.filter((rsvp:{eventId:string})=>rsvp.eventId===eventId),mvpVotes:data.mvpVotes.filter((vote:{eventId:string})=>vote.eventId===eventId)};},original.poll.id);
   expect(replacement.eventId).not.toBe(firstEventId);
-  expect(replacement.rsvps).toEqual([]);expect(replacement.mvpVotes).toEqual([]);
+  expect(replacement.rsvps).toEqual([expect.objectContaining({memberId:'demo-me',status:'going',eventId:replacement.eventId})]);expect(replacement.mvpVotes).toEqual([]);
 });
 
 test('desktop drag selects all three hourly cells and reverse drag erases them', async ({ page }) => {

@@ -69,6 +69,46 @@ test('monthly poll deletion commits through Firebase after the confirmation butt
   });
 });
 
+test('real Firebase poll confirmation atomically enrolls full-range attendees and preserves their later opt-out',async({page})=>{
+  const now=new Date().toISOString(),future=new Date();future.setDate(future.getDate()+7);
+  const date=`${future.getFullYear()}-${String(future.getMonth()+1).padStart(2,'0')}-${String(future.getDate()).padStart(2,'0')}`;
+  const pollId='automatic-attendance';
+  const fullIds=[leaderId,...Array.from({length:20},(_,index)=>`full-range-${index}`)];
+  await environment.withSecurityRulesDisabled(async context=>{
+    const db=context.firestore(),batch=writeBatch(db);
+    const slots=[{id:'full-a',date,start:'18:00',end:'19:00'},{id:'full-b',date,start:'19:00',end:'20:00'},{id:'full-c',date,start:'20:00',end:'21:00'}];
+    batch.set(doc(db,'polls',pollId),{id:pollId,title:'자동 참석 연동 검증',description:'',slots,slotIds:slots.map(slot=>slot.id),deadline:null,deadlineAt:null,status:'open',creatorId:leaderId,createdAt:now,updatedAt:now});
+    for(const memberId of [...fullIds,'partial-range','empty-range']){
+      if(memberId!==leaderId)batch.set(doc(db,'members',memberId),{id:memberId,name:memberId,email:`${memberId}@example.com`,role:'member',status:'active',canCreatePoll:false,joinedAt:now});
+    }
+    for(const memberId of [...fullIds,'partial-range','empty-range',pendingId]){
+      const slotIds=memberId==='partial-range'?['full-a','full-c']:memberId==='empty-range'?[]:slots.map(slot=>slot.id);
+      batch.set(doc(db,'votes',`${pollId}_${memberId}`),{id:`${pollId}_${memberId}`,pollId,memberId,slotIds,updatedAt:now});
+    }
+    await batch.commit();
+  });
+  await login(page,leaderEmail);
+  await page.goto(`/polls?poll=${pollId}`);
+  await page.getByRole('dialog').getByRole('button',{name:'일정 확정',exact:true}).click();
+  await page.getByRole('dialog').getByLabel('종료 시간',{exact:true}).selectOption({label:'21:00 · 180분'});
+  await page.getByRole('dialog').getByRole('textbox',{name:/^장소/}).fill('테스트 농구장');
+  await page.getByRole('button',{name:'확정하기',exact:true}).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  let eventId='';
+  await environment.withSecurityRulesDisabled(async context=>{
+    const db=context.firestore();eventId=(await getDoc(doc(db,'polls',pollId))).data()!.eventId;
+    for(const memberId of fullIds)expect((await getDoc(doc(db,'rsvps',`${eventId}_${memberId}`))).data()).toMatchObject({eventId,memberId,status:'going'});
+    for(const memberId of ['partial-range','empty-range',pendingId])expect((await getDoc(doc(db,'rsvps',`${eventId}_${memberId}`))).exists()).toBe(false);
+  });
+  await page.goto(`/calendar?event=${eventId}`);
+  await expect(page.getByRole('button',{name:'참여해요',exact:true})).toHaveAttribute('aria-pressed','true');
+  await expect(page.getByRole('region',{name:'MVP 투표'}).locator('.mvp-candidate')).toHaveCount(fullIds.length);
+  await page.getByRole('button',{name:'어려워요',exact:true}).click();
+  await page.reload();
+  await expect(page.getByRole('button',{name:'어려워요',exact:true})).toHaveAttribute('aria-pressed','true');
+  await expect(page.getByRole('region',{name:'MVP 투표'}).locator('.mvp-candidate')).toHaveCount(fullIds.length-1);
+});
+
 test('open poll, event, venue and ledger editors cannot recreate records deleted in another session', async ({ page }) => {
   const now = new Date().toISOString();
   const day = new Date(); day.setDate(day.getDate() + 4);
@@ -413,7 +453,7 @@ test('real Firebase provider saves and edits posts and polls, closes, reopens an
     expect(replacementId).not.toBe(confirmedEventId);
     expect((await getDoc(doc(db,'events',replacementId))).data()!.calendarLink).toBeUndefined();
     expect((await getDoc(doc(db,'rsvps',`${confirmedEventId}_${leaderId}`))).exists()).toBe(true);
-    expect((await getDoc(doc(db,'rsvps',`${replacementId}_${leaderId}`))).exists()).toBe(false);
+    expect((await getDoc(doc(db,'rsvps',`${replacementId}_${leaderId}`))).data()?.status).toBe('going');
     expect((await getDoc(doc(db,'mvpVotes',`${replacementId}_${leaderId}`))).exists()).toBe(false);
   });
 });
