@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatPollDuration, getPollAvailabilityWindows, sortPollResults } from '../src/lib/poll-results';
+import { formatPollDuration, getBestPollAvailability, getPollAvailabilityWindows, sortPollResults } from '../src/lib/poll-results';
 import type { PollSlot, Vote } from '../src/lib/types';
 
 const date = '2026-10-31';
@@ -13,6 +13,19 @@ const example = () => {
 const summary = (result:ReturnType<typeof getPollAvailabilityWindows>) => result.map(window => [window.start,window.end,window.durationMinutes,window.memberIds.join('')]);
 
 describe('continuous poll results', () => {
+  it('finds the same first result without enumerating all ranges', () => {
+    const candidates = [...slots(date,[18,19,21]), ...slots('2026-11-01',[18,19,20,21])].reverse();
+    const poll = {id:'p1',slots:candidates};
+    expect(getBestPollAvailability(poll,[])).toBeUndefined();
+    for (let mask = 1; mask < 1 << candidates.length; mask++) {
+      const votes = [
+        vote('A',candidates.filter((_,index)=>mask & (1 << index)).map(slot=>slot.id)),
+        vote('B',candidates.filter((_,index)=>mask & (1 << ((index + 2) % candidates.length))).map(slot=>slot.id)),
+        vote('C',candidates.filter((_,index)=>index % 2).map(slot=>slot.id)),
+      ];
+      expect(getBestPollAvailability(poll,votes)).toEqual(getPollAvailabilityWindows(poll,votes)[0]);
+    }
+  });
   it('retains both two-hour cohorts and the shorter three-person cohort', () => {
     const {poll,votes} = example();
     const result = getPollAvailabilityWindows(poll,votes,2);

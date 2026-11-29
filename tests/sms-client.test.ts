@@ -1,6 +1,6 @@
 import {beforeEach,expect,it,vi} from 'vitest';
 const state=vi.hoisted(()=>({base:null as string|null,auth:{currentUser:null as null|{uid:string;getIdToken:()=>Promise<string>},authStateReady:async()=>{}}}));
-vi.mock('../src/lib/firebase',()=>({auth:state.auth}));
+vi.mock('../src/lib/firebase-auth',()=>({auth:state.auth}));
 vi.mock('../src/lib/social-auth',()=>({getAuthAPIURL:()=>state.base}));
 import {notifyEventConfirmed,parseSmsPreview,previewEventSms} from '../src/lib/sms';
 const preview={eventId:'e1',fingerprint:'A'.repeat(43),message:'일정 안내',type:'LMS',recipients:[{memberId:'u1',name:'테스트',phone:'010-****-1111',status:'ready'}],readyCount:1,estimatedCost:49.5,unitPrice:45,enabled:true,autoEnabled:false};

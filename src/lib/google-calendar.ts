@@ -1,5 +1,5 @@
 import { GoogleAuthProvider, onAuthStateChanged, reauthenticateWithCredential, reauthenticateWithPopup } from 'firebase/auth';
-import { auth, isDemo } from './firebase';
+import { auth, isDemo } from './firebase-auth';
 import type { CalendarLink, MoimEvent } from './types';
 import { isNativeApp } from '../native/platform';
 

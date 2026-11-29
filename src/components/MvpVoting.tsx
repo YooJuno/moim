@@ -1,5 +1,5 @@
 import { useI18n } from "../lib/preferences";
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { BellRing, Check, Clock3, Play, Share2, Square, Trophy, Users, X } from 'lucide-react';
 import { useApp } from '../lib/store';
@@ -8,7 +8,7 @@ import { mvpWindow } from '../lib/mvp';
 import { mvpVotePath } from '../lib/share-target';
 import { errorMessage, formatTime } from '../lib/utils';
 import { Avatar, Badge, Button, IconButton, Modal, useToast } from './ui';
-import { InviteShare } from './InviteShare';
+const InviteShare = lazy(() => import('./InviteShare').then(module => ({default:module.InviteShare})));
 import './mvp.css';
 function wasDismissed(key: string) { try {
     return Boolean(localStorage.getItem(key));
@@ -16,13 +16,12 @@ function wasDismissed(key: string) { try {
 catch {
     return false;
 } }
-function useNow() { const [now, setNow] = useState(Date.now); useEffect(() => { const refresh = () => setNow(Date.now()); const timer = setInterval(refresh, 1000); document.addEventListener('visibilitychange', refresh); return () => { clearInterval(timer); document.removeEventListener('visibilitychange', refresh); }; }, []); return now; }
 export function MvpVoting({ event }: {
     event: MoimEvent;
 }) {
     const { t } = useI18n();
-    const app = useApp(), toast = useToast(), now = useNow();
-    const window = mvpWindow(event, now);
+    const app = useApp(), toast = useToast();
+    const window = mvpWindow(event, app.now);
     const attending = new Set(app.rsvps.filter(item => item.eventId === event.id && item.status === 'going').map(item => item.memberId));
     const candidates = app.members.filter(member => member.status === 'active' && attending.has(member.id));
     const votes = app.mvpVotes.filter(vote => vote.eventId === event.id && attending.has(vote.memberId) && candidates.some(member => member.id === vote.candidateId));
@@ -75,7 +74,7 @@ export function MvpVoting({ event }: {
             ? <Button size="sm" variant="secondary" icon={Play} loading={changing} disabled={!candidates.length} onClick={() => void changeVoting('start')}>{t('투표 시작')}</Button>
             : <Button size="sm" variant="secondary" icon={Square} disabled={changing} onClick={() => setConfirmClose(true)}>{t('투표 종료')}</Button>}
     </div>}
-    {sharing && <InviteShare event={event} mvp onClose={() => setSharing(false)}/>}
+    {sharing && <Suspense fallback={null}><InviteShare event={event} mvp onClose={() => setSharing(false)}/></Suspense>}
     {confirmClose && <Modal title={t('MVP 투표를 종료할까요?')} onClose={() => setConfirmClose(false)} busy={changing} footer={
         <><Button variant="secondary" disabled={changing} onClick={() => setConfirmClose(false)}>{t('취소')}</Button>
         <Button variant="danger" icon={Square} loading={changing} onClick={() => void changeVoting('close')}>{t('투표 종료')}</Button></>
@@ -84,9 +83,9 @@ export function MvpVoting({ event }: {
 }
 export function MvpNotifications() {
     const { t } = useI18n();
-    const app = useApp(), now = useNow();
+    const app = useApp();
     const [dismissed, setDismissed] = useState<string[]>([]);
-    const event = app.events.find(item => { if (!app.canParticipate || !app.user || !mvpWindow(item, now).isOpen)
+    const event = app.events.find(item => { if (!app.canParticipate || !app.user || !mvpWindow(item, app.now).isOpen)
         return false; const key = `moim-mvp-alert:${app.user.id}:${item.id}:${item.date}:${item.end}`; return !dismissed.includes(key) && !wasDismissed(key) && app.rsvps.some(r => r.eventId === item.id && r.memberId === app.user!.id && r.status === 'going') && !app.mvpVotes.some(v => v.eventId === item.id && v.memberId === app.user!.id); });
     if (!event)
         return null;

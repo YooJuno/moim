@@ -1,5 +1,5 @@
 import { useI18n } from "../lib/preferences";
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { CalendarDays, Check, Clock3, Copy, Link2, MapPin, MessageCircle, Share2, Trophy, UsersRound, X } from 'lucide-react';
 import { useApp } from '../lib/store';
 import type { MoimEvent, Poll } from '../lib/types';
@@ -8,8 +8,8 @@ import { kakaoShareConfigured, prepareKakaoShare, shareWithKakao } from '../lib/
 import { Button, Modal, useToast } from './ui';
 import './invite-share.css';
 import { isNativeApp, shareOrigin } from '../native/platform';
-import { ShareQr } from './ShareQr';
 import { mvpVotePath } from '../lib/share-target';
+const ShareQr = lazy(() => import('./ShareQr').then(module => ({default:module.ShareQr})));
 type InviteShareProps = {onClose: () => void} & (
     {event: MoimEvent; mvp?: boolean; poll?: never} |
     {poll: Poll; event?: never; mvp?: never} |
@@ -114,7 +114,7 @@ export function InviteShare({ event, poll, mvp, onClose }: InviteShareProps) {
     };
     return <Modal title={mvp ? t("MVP 투표 공유") : poll ? t("투표 공유") : event ? t("일정 공유") : t("모임 초대")} onClose={onClose} footer={<Button icon={X} iconOnly variant="secondary" onClick={onClose}>{t("닫기")}</Button>}>
     <div className="invite-summary"><div className="invite-symbol">{mvp ? <Trophy size={25}/> : event || poll ? <CalendarDays size={25}/> : <UsersRound size={25}/>}</div><div><span>{event || poll ? settings.name : t("우리 모임")}</span><strong>{poll?.title ?? event?.title ?? settings.name}</strong>{poll && <><p><CalendarDays size={13}/>{dateRange}</p></>}{event && !mvp && <><p><Clock3 size={13}/>{formatDate(event.date)} · {event.start}–{event.end}</p>{event.location && <p><MapPin size={13}/>{event.location}</p>}</>}</div></div>
-    <ShareQr url={url} title={title}/>
+    <Suspense fallback={<div className="invite-qr invite-qr-loading" aria-hidden="true"/>}><ShareQr url={url} title={title}/></Suspense>
     <div className="invite-url"><Link2 size={17}/><input ref={input} aria-label={t("공유 링크")} value={url} readOnly onFocus={e => e.currentTarget.select()}/></div>
     <div className="invite-actions"><Button variant="secondary" icon={copied ? Check : Copy} onClick={() => void copy()} disabled={busy !== null}>{copied ? t("복사됨") : t("링크 복사")}</Button><Button icon={Share2} loading={busy === 'native'} disabled={busy === 'kakao'} onClick={() => void nativeShare()}>{t("공유하기")}</Button></div>
     {kakaoShareConfigured && <Button className="invite-kakao" variant="secondary" icon={MessageCircle} loading={!kakaoReady && !kakaoFailed || busy === 'kakao'} disabled={!kakaoReady || busy === 'native'} onClick={() => void kakaoShare()}>{t("카카오톡 공유")}</Button>}

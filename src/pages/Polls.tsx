@@ -18,7 +18,7 @@ import { MonthNavigation, ScrollingCalendar } from './ScheduleGrid';
 import { getHoliday, hasHolidayData } from '../lib/holidays';
 import { contiguousEndSlots, expandTimeWindows, pollTimeWindows, timeToMinutes } from '../lib/poll-times';
 import { monthlyPollDates, monthlyPollTitle, nextPollMonth } from '../lib/poll-presets';
-import { getPollAvailabilityWindows } from '../lib/poll-results';
+import { getBestPollAvailability, getPollAvailabilityWindows } from '../lib/poll-results';
 import { buildPollGridIndex, slotPosition } from '../lib/poll-grid';
 import { isPollOpen as isOpen, sortOpenPolls } from '../lib/poll-list';
 import type { PollAvailabilityWindow } from '../lib/poll-results';
@@ -54,7 +54,7 @@ export function Polls() {
     const past = useMemo(() => app.polls.filter(p => !isOpen(p, app.now)).sort((a, b) => b.createdAt.localeCompare(a.createdAt)), [app.polls, app.now]);
     const visible = tab === 'open' ? active : past;
     // Past results are not needed while looking at ongoing polls (and vice versa).
-    const bestWindows = useMemo(() => new Map(visible.map(poll => [poll.id, getPollAvailabilityWindows(poll, voteGroups.get(poll.id) ?? [])[0]])), [visible, voteGroups]);
+    const bestWindows = useMemo(() => new Map(visible.map(poll => [poll.id, getBestPollAvailability(poll, voteGroups.get(poll.id) ?? [])])), [visible, voteGroups]);
     const activeCount = useMemo(() => app.members.filter(m => m.status === 'active').length, [app.members]);
     const membersById = useMemo(() => new Map(app.members.map(member => [member.id, member])), [app.members]);
     const closeDetail = () => { const next = new URLSearchParams(params); next.delete('poll'); setParams(next, { replace: true }); };
@@ -359,8 +359,8 @@ function AvailabilityResults({ poll, votes, onConfirm, disabled }: {
 }) {
     const { t } = useI18n();
     const app = useApp();
-    const windows = useMemo(() => getPollAvailabilityWindows(poll, votes), [poll.id, poll.slots, votes]);
     const [expanded, setExpanded] = useState(false);
+    const windows = useMemo(() => expanded ? getPollAvailabilityWindows(poll, votes) : [], [expanded, poll.id, poll.slots, votes]);
     useEffect(() => setExpanded(false), [poll.id]);
     const canConfirm = app.isAdmin && poll.status !== 'confirmed';
     return <section className="poll-availability" aria-label={t("가능한 시간대")}>
@@ -549,7 +549,7 @@ function ConfirmPoll({ poll, range, onClose }: {
         const grid = buildPollGridIndex(poll.slots, app.votes.filter(vote => vote.pollId === poll.id));
         return poll.slots.map(slot => ({ slot, count: grid.voters.get(slot.id)?.length ?? 0 })).sort((a, b) => b.count - a.count || a.slot.date.localeCompare(b.slot.date) || a.slot.start.localeCompare(b.slot.start));
     }, [poll.slots, poll.id, app.votes]);
-    const [initialRange] = useState(() => range ?? getPollAvailabilityWindows(poll, app.votes)[0]);
+    const [initialRange] = useState(() => range ?? getBestPollAvailability(poll, app.votes));
     const [slotId, setSlotId] = useState(initialRange?.startSlotId ?? ranked[0]?.slot.id ?? '');
     const ends = contiguousEndSlots(poll.slots, slotId);
     const startSlot = poll.slots.find(slot => slot.id === slotId);

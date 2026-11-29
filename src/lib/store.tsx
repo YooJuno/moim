@@ -1,11 +1,10 @@
-import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { DocumentData, DocumentReference } from 'firebase/firestore';
 import { signOut } from 'firebase/auth';
 import { Bytes, collection, deleteDoc, deleteField, doc, getDoc, getDocs, onSnapshot, query, setDoc, serverTimestamp, Timestamp, updateDoc, where, writeBatch } from 'firebase/firestore';
 import { runAppTransaction as runTransaction } from './transaction';
-import { getBlob, ref } from 'firebase/storage';
-import { auth, configurationError, db, isDemo, storage } from './firebase';
+import { auth, configurationError, db, isDemo } from './firebase';
 import { createDemoData, DEMO_USER_ID } from '../data/demo';
 import { deleteDemoImage, readDemoImage, saveDemoImage } from '../data/images';
 import { clearDemoAttachments, deleteDemoAttachment, readDemoAttachment, saveDemoAttachment } from '../data/attachments';
@@ -26,6 +25,7 @@ import { useTimeBoundary } from './useTimeBoundary';
 import { isPollOpen } from './poll-list';
 import { isNativeApp } from '../native/platform';
 import { availablePollMemberIds } from '../../shared/poll-attendance';
+import { AppContext } from './app-context';
 import { activateOpenMember } from './open-membership';
 import { BYLAWS_NOTICE_BODY_LIMIT, BYLAWS_NOTICE_ID, createBylawsNotice } from './bylaws-notice';
 
@@ -55,9 +55,23 @@ const canonicalPositions=['','회장','부회장','총무'];
 function validBirthday(value: string) {if(!value)return true;if(!/^\d{2}-\d{2}$/.test(value))return false;const date=new Date(`2000-${value}T12:00:00Z`);return Number.isFinite(date.getTime()) && date.toISOString().slice(5,10)===value;}
 function eventEnd(event: MoimEvent): Date {return new Date(`${event.date}T${event.end}:00+09:00`);}
 function clean<T>(value: T): T { return JSON.parse(JSON.stringify(value)) as T; }
-const AppContext = createContext<AppContextValue | null>(null);
 
-export function AppProvider({children}: {children: ReactNode}) {
+const sectionCollections = {
+  '/board': ['posts', 'comments'],
+  '/calendar': ['places', 'ballots', 'ballotResponses'],
+  '/ledger': ['ledger'],
+  '/polls': ['places'],
+  '/places': ['places'],
+  '/settings': ['places'],
+} as const;
+type SectionCollection = (typeof sectionCollections)[keyof typeof sectionCollections][number];
+const allSectionCollections = [...new Set(Object.values(sectionCollections).flat())];
+function collectionsFor(pathname: string | undefined): readonly SectionCollection[] {
+  if (pathname === undefined) return allSectionCollections;
+  return sectionCollections[pathname.replace(/\/+$/, '').toLowerCase() as keyof typeof sectionCollections] ?? [];
+}
+
+export function AppProvider({children, pathname}: {children: ReactNode; pathname?: string}) {
   const [data,setData] = useState<AppData>(initialData);
   const dataRef = useRef(data); dataRef.current = data;
   const [loading,setLoading] = useState(!isDemo && !configurationError);
@@ -65,6 +79,8 @@ export function AppProvider({children}: {children: ReactNode}) {
   const [authUid,setAuthUid] = useState<string | null>(null);
   const [authRetry,setAuthRetry] = useState(0);
   const [settingsOwner,setSettingsOwner] = useState<string|null>(null);
+  const [loadedCollections, setLoadedCollections] = useState<ReadonlySet<string>>(() => new Set());
+  const subscribeSection = useRef<((key: SectionCollection) => void) | null>(null);
   const [self,setSelf] = useState<Member | null>(null);
   const [demoSignedIn,setDemoSignedIn] = useState(true);
   const [imageUrls,setImageUrls] = useState<Record<string,string>>({});
@@ -76,6 +92,7 @@ export function AppProvider({children}: {children: ReactNode}) {
   const canParticipate=user?.status==='active';
   const isAdmin = user?.status === 'active' && user.role === 'leader';
   const settingsReady = isDemo || (!!authUid && settingsOwner===authUid && !!self && ['active','pending'].includes(self.status));
+  const routeDataReady = isDemo || collectionsFor(pathname).every(key => loadedCollections.has(key));
   const canCreatePoll = user?.status === 'active' && (isAdmin || user.canCreatePoll);
   const fileSession = useRef('');
   fileSession.current = `${isDemo ? demoSignedIn : authUid}:${user?.id ?? ''}:${user?.status ?? ''}`;
@@ -134,24 +151,43 @@ export function AppProvider({children}: {children: ReactNode}) {
     const database=db;
     let listening=true;
     const unsubscribers: (()=>void)[]=[];
-    const listen = (key: keyof Omit<AppData,'settings'>, target: ReturnType<typeof collection> | ReturnType<typeof query>) => {
+    const listenedSections = new Set<SectionCollection>();
+    setLoadedCollections(new Set());
+    const markLoaded = (key: SectionCollection) => setLoadedCollections(previous => previous.has(key) ? previous : new Set([...previous,key]));
+    const listen = (key: keyof Omit<AppData,'settings'>, target: ReturnType<typeof collection> | ReturnType<typeof query>, onLoaded?: () => void) => {
       unsubscribers.push(onSnapshot(target,snapshot=>{
+        if (!listening) return;
         const values=snapshot.docs.map(item=>({...(item.data() as DocumentData),id:item.id}));
         setData(previous=>({...previous,[key]:values}));
-      },problem=>{reportError(problem,{kind:'data',context:`subscription-${key}` as TelemetryContext});displayError(problem);}));
+        onLoaded?.();
+      },problem=>{
+        if (!listening) return;
+        reportError(problem,{kind:'data',context:`subscription-${key}` as TelemetryContext});
+        displayError(problem);
+        onLoaded?.();
+      }));
     };
     const leader=self.status==='active' && self.role==='leader';
     listen('members',leader ? collection(database,'members') : query(collection(database,'members'),where('status','==','active')));
     if(leader) listen('profiles',collection(database,'profiles'));
     else unsubscribers.push(onSnapshot(doc(database,'profiles',self.id),snapshot=>setData(previous=>({...previous,profiles:snapshot.exists() ? [{...snapshot.data(),id:snapshot.id} as AppData['profiles'][number]] : []})),problem=>{reportError(problem,{kind:'data',context:'subscription-profiles'});displayError(problem);}));
-    for(const key of ['posts','comments','polls','votes','events','rsvps','ledger','ballots','ballotResponses','mvpVotes','places'] as const) listen(key,collection(database,key));
+    for(const key of ['polls','votes','events','rsvps','mvpVotes'] as const) listen(key,collection(database,key));
+    subscribeSection.current = key => {
+      if (listenedSections.has(key)) return;
+      listenedSections.add(key);
+      listen(key,collection(database,key),() => markLoaded(key));
+    };
     unsubscribers.push(onSnapshot(doc(database,'settings','club'),snapshot=>{
       if(!listening)return;
       setSettingsOwner(self.id);
       if(snapshot.exists()) setData(previous=>({...previous,settings:{...snapshot.data(),smsEnabled:snapshot.data().smsEnabled===true,smsAutoOnConfirm:snapshot.data().smsAutoOnConfirm===true} as AppData['settings']}));
     },problem=>{reportError(problem,{kind:'data',context:'subscription-settings'});displayError(problem);}));
-    return ()=>{listening=false;unsubscribers.forEach(unsubscribe=>unsubscribe());};
+    return ()=>{listening=false;subscribeSection.current=null;unsubscribers.forEach(unsubscribe=>unsubscribe());};
   },[self?.id,self?.status,self?.role]);
+
+  useEffect(() => {
+    for (const key of collectionsFor(pathname)) subscribeSection.current?.(key);
+  }, [pathname,self?.id,self?.status,self?.role]);
 
   useEffect(()=>{
     if(!isDemo && (!self || !['active','pending'].includes(self.status))) setData(emptyData());
@@ -194,7 +230,7 @@ export function AppProvider({children}: {children: ReactNode}) {
           const snapshot=await getDoc(doc(db!,'photos',path.slice(6)));if(!snapshot.exists())throw new Error('사진을 찾을 수 없어요.');
           const imageURL=snapshot.data().imageURL as string;if(!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(imageURL) || imageURL.length>700000)throw new Error('사진 형식을 확인해 주세요.');
           blob=await (await fetch(imageURL)).blob();
-        }else blob=path.startsWith('demo-image:') ? await readDemoImage(path.slice(11)) : storage ? await getBlob(ref(storage,path.slice(8)),5*1024*1024) : undefined;
+        }else blob=path.startsWith('demo-image:') ? await readDemoImage(path.slice(11)) : await (await import('./firebase-storage')).readLegacyPhoto(path.slice(8));
         if(!blob)throw new Error('사진을 찾을 수 없어요.');
         if(generation!==imageGeneration.current)return;
         const url=URL.createObjectURL(blob);imageCache.current.set(path,url);reverseImages.current.set(url,path);setImageUrls(previous=>({...previous,[path]:url}));
@@ -215,7 +251,13 @@ export function AppProvider({children}: {children: ReactNode}) {
 
   useEffect(()=>()=>{ for(const url of imageCache.current.values()) URL.revokeObjectURL(url); },[]);
 
-  const boundaries=useMemo(()=>[...data.polls.filter(poll=>poll.status==='open'&&poll.deadline).map(poll=>Date.parse(poll.deadline!)),...data.events.map(event=>eventEnd(event).getTime())],[data.polls,data.events]);
+  const boundaries = useMemo(() => [
+    ...data.polls.filter(poll => poll.status === 'open' && poll.deadline).map(poll => Date.parse(poll.deadline!)),
+    ...data.events.flatMap(event => {
+      const {opens,closes} = mvpWindow(event);
+      return [eventEnd(event).getTime(),opens,closes];
+    }),
+  ], [data.polls,data.events]);
   const now=useTimeBoundary(boundaries);
   const activeMemberIds=useMemo(()=>new Set(data.members.filter(member=>member.status==='active').map(member=>member.id)),[data.members]);
   const ongoingPollIds=useMemo(()=>new Set(data.polls.filter(poll=>isPollOpen(poll,now)).map(poll=>poll.id)),[data.polls,now]);
@@ -228,7 +270,7 @@ export function AppProvider({children}: {children: ReactNode}) {
   const value: AppContextValue = useMemo(()=>({
     ...data,
     now,votes:visibleVotes,rsvps:visibleRsvps,posts:visiblePosts,members:visibleMembers,profiles:visibleProfiles,
-    user,loading,isDemo,isAdmin,settingsReady,canParticipate,canCreatePoll,error,
+    user,loading,isDemo,isAdmin,settingsReady,routeDataReady,canParticipate,canCreatePoll,error,
     async login(forceAccountPicker=false) {
       if(isDemo) { setDemoSignedIn(true); return; }
       if(!auth) throw new Error(configurationError ?? 'Firebase 설정을 확인해 주세요.');
@@ -667,8 +709,8 @@ export function AppProvider({children}: {children: ReactNode}) {
       return urls;
     },
     resetDemo() { if(!isDemo) return; const next=createDemoData();applyDemo(next);void clearDemoAttachments().catch(()=>{});setDemoSignedIn(true);setError(null); },
-  }),[data,user,loading,isAdmin,canParticipate,canCreatePoll,error,imageUrls,self,settingsReady,now,visibleVotes,visibleRsvps,visiblePosts,visibleMembers,visibleProfiles]);
+  }),[data,user,loading,isAdmin,canParticipate,canCreatePoll,error,imageUrls,self,settingsReady,routeDataReady,now,visibleVotes,visibleRsvps,visiblePosts,visibleMembers,visibleProfiles]);
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
 }
-export function useApp(): AppContextValue {const context=useContext(AppContext);if(!context)throw new Error('AppProvider가 필요해요.');return context;}
+export { useApp } from './app-context';

@@ -1,5 +1,5 @@
-import { GoogleAuthProvider, onAuthStateChanged, signInWithCredential, signInWithPopup } from 'firebase/auth';
-import type { Auth, Unsubscribe, User, UserCredential } from 'firebase/auth';
+import { onAuthStateChanged } from 'firebase/auth';
+import type { Auth, Unsubscribe, User } from 'firebase/auth';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { runAppTransaction as runTransaction } from './transaction';
 import type { Firestore } from 'firebase/firestore';
@@ -7,37 +7,10 @@ import type { Member } from './types';
 import { reportError } from './telemetry';
 import { memberDisplayName, needsMemberName } from '../../shared/member-name';
 import { missingRegistrationFields, registrationPrefill } from '../../shared/registration-fields';
-import { isNativeApp } from '../native/platform';
 
-export const AUTH_RECOVERY_TIMEOUT_MS = 20_000;
-const popupRequests = new WeakMap<Auth, Promise<UserCredential>>();
+import { AUTH_RECOVERY_TIMEOUT_MS, authError } from './google-signin';
 
-function authError(code: string, message: string) {
-  return Object.assign(new Error(message), { code });
-}
-
-/** Open the popup in the button's user gesture, before any asynchronous setup. */
-export function signInWithGoogle(auth: Auth): Promise<UserCredential> {
-  const pending = popupRequests.get(auth);
-  if (pending) return pending;
-  const provider = new GoogleAuthProvider();
-  provider.setCustomParameters({ prompt: 'select_account' });
-  let request: Promise<UserCredential>;
-  try { request = isNativeApp ? import('../native/google').then(async ({nativeGoogleTokens})=>{
-    const tokens=await nativeGoogleTokens();
-    return signInWithCredential(auth,GoogleAuthProvider.credential(tokens.idToken,tokens.accessToken));
-  }) : signInWithPopup(auth, provider); }
-  catch (error) {
-    reportError(error, { context: 'google-signin', kind: 'auth' });
-    return Promise.reject(error);
-  }
-  const result = request.catch(error => {
-    reportError(error, { context: 'google-signin', kind: 'auth' });
-    throw error;
-  }).finally(() => popupRequests.delete(auth));
-  popupRequests.set(auth, result);
-  return result;
-}
+export { AUTH_RECOVERY_TIMEOUT_MS, signInWithGoogle } from './google-signin';
 
 /** Repair an interrupted first sign-in without replacing saved roles or personal data. */
 export async function ensureMemberProfile(auth: Auth, database: Firestore, actor: User): Promise<void> {

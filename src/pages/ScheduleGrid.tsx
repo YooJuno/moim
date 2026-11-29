@@ -1,11 +1,10 @@
 import { getLocale } from "../lib/i18n";
 import { useI18n } from "../lib/preferences";
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { UIEvent } from 'react';
 import { Cake, ChevronLeft, ChevronRight } from 'lucide-react';
 import type { Member, MoimEvent } from '../lib/types';
 import { formatDate, localDate, today } from '../lib/utils';
-import { birthdaysOnDate } from '../lib/birthdays';
 import { getHoliday, hasHolidayData } from '../lib/holidays';
 import { IconButton } from '../components/ui';
 import './scroll-calendar.css';
@@ -18,7 +17,10 @@ export function MonthNavigation({ month, onChange, compact = false }: {
     const { t } = useI18n();
     return <div className={`schedule-month-nav ${compact ? 'compact' : ''}`}><strong>{formatDate(localDate(month), {year:"numeric",month:"long"})}</strong><div><IconButton label={t("이전 달")} icon={ChevronLeft} onClick={() => onChange(shiftMonth(month, -1))} type="button"/><IconButton label={t("다음 달")} icon={ChevronRight} onClick={() => onChange(shiftMonth(month, 1))} type="button"/></div></div>;
 }
-export function MonthGrid({ month, selectedDates = [], onSelect, events = [], minDate, compact = false, hideOutside = false, birthdayMembers = [] }: {
+const noEvents: MoimEvent[] = [];
+const noMembers: Member[] = [];
+const noDates: string[] = [];
+export function MonthGrid({ month, selectedDates = noDates, onSelect, events = noEvents, minDate, compact = false, hideOutside = false, birthdayMembers = noMembers }: {
     birthdayMembers?: Member[];
     month: Date;
     selectedDates?: string[];
@@ -29,6 +31,27 @@ export function MonthGrid({ month, selectedDates = [], onSelect, events = [], mi
     hideOutside?: boolean;
 }) {
     const { t } = useI18n();
+    const eventsByDate = useMemo(() => {
+        const grouped = new Map<string, MoimEvent[]>();
+        for (const event of events) {
+            const items = grouped.get(event.date) ?? [];
+            items.push(event);
+            grouped.set(event.date, items);
+        }
+        return grouped;
+    }, [events]);
+    const birthdaysByDay = useMemo(() => {
+        const grouped = new Map<string, Member[]>();
+        for (const member of birthdayMembers) {
+            if (member.status !== 'active' || !member.birthday) continue;
+            const items = grouped.get(member.birthday) ?? [];
+            items.push(member);
+            grouped.set(member.birthday, items);
+        }
+        for (const items of grouped.values()) items.sort((a,b) => a.name.localeCompare(b.name,'ko'));
+        return grouped;
+    }, [birthdayMembers]);
+    const selection = useMemo(() => new Set(selectedDates), [selectedDates]);
     const first = new Date(month.getFullYear(), month.getMonth(), 1);
     const start = new Date(first);
     start.setDate(1 - first.getDay());
@@ -40,9 +63,9 @@ export function MonthGrid({ month, selectedDates = [], onSelect, events = [], mi
             const key = localDate(date);
             const holiday = getHoliday(key);
             const outside = date.getMonth() !== month.getMonth();
-            const dayEvents = events.filter(event => event.date === key);
-            const selected = selectedDates.includes(key);
-            const birthdays = birthdaysOnDate(birthdayMembers, key);
+            const dayEvents = eventsByDate.get(key) ?? noEvents;
+            const selected = selection.has(key);
+            const birthdays = birthdaysByDay.get(key.slice(5)) ?? noMembers;
             if (hideOutside && outside)
                 return <span key={key} className="schedule-day-empty" aria-hidden="true"/>;
             return <button type="button" data-date={key} key={key} disabled={!!minDate && key < minDate} className={`schedule-day ${dayEvents.length ? 'has-events' : ''} ${birthdays.length ? 'has-birthdays' : ''} ${outside ? 'is-outside' : ''} ${date.getDay() === 0 || holiday ? 'is-holiday' : date.getDay() === 6 ? 'is-saturday' : ''} ${selected ? 'is-selected' : ''} ${key === today() ? 'is-today' : ''}`} onClick={() => onSelect(key)} aria-label={`${formatDate(key, { year: 'numeric', month: 'long', day: 'numeric', weekday: 'long' })}${holiday ? `, ${t(holiday)}` : ''}${dayEvents.length ? `, ${dayEvents.map(event => `${event.title} ${event.start}–${event.end}`).join(', ')}` : ''}${birthdays.length ? t(", 생일 {0}", { "0": birthdays.map(member => member.name).join(', ') }) : ''}${selected ? t(", 선택됨") : ''}`} aria-pressed={selected} title={holiday ? t(holiday) : undefined}>{compact ? <span className="schedule-day-number">{date.getDate()}</span> : <span className="schedule-day-heading"><span className="schedule-day-number">{date.getDate()}</span>{birthdays.length > 0 && <Cake className="schedule-birthday-indicator" size={15} aria-hidden="true"/>}</span>}{holiday && <span className="schedule-holiday-label">{t(holiday)}</span>}{!compact && birthdays.slice(0, 2).map(member => <span className="schedule-birthday-label" key={`birthday-${member.id}`}><Cake size={14}/><span>{member.name}</span></span>)}{!compact && birthdays.length > 2 && <span className="schedule-birthday-more">{t("생일 +")}{birthdays.length - 2}{t("명")}</span>}{!compact && dayEvents.slice(0, 2).map(event => <span className="schedule-event-label" key={event.id}><strong>{event.title}</strong><span>{event.start}</span></span>)}{!compact && dayEvents.length > 2 && <span className="schedule-event-more">+{dayEvents.length - 2}{t("개")}</span>}{compact && selected && <i className="schedule-selected-dot"/>}</button>;
@@ -62,7 +85,7 @@ interface ScrollingCalendarProps {
 const monthIndex = (date: Date) => date.getFullYear() * 12 + date.getMonth();
 const dateForMonth = (index: number) => new Date(Math.floor(index / 12), index % 12, 1);
 const monthKey = (index: number) => { const date = dateForMonth(index); return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`; };
-export function ScrollingCalendar({ month, onMonthChange, selectedDates = [], onSelect, events = [], minDate, compact = false }: ScrollingCalendarProps) {
+export function ScrollingCalendar({ month, onMonthChange, selectedDates = noDates, onSelect, events = noEvents, minDate, compact = false }: ScrollingCalendarProps) {
     const { t } = useI18n();
     const target = monthIndex(month);
     const [range, setRange] = useState(() => ({ start: target - 2, end: target + 6 }));

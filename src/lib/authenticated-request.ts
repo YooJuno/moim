@@ -1,4 +1,4 @@
-import { auth } from './firebase';
+import { auth } from './firebase-auth';
 import { withRequestDeadline } from './request-deadline';
 
 export async function withAuthenticatedRequest<T>(work: (token: string, signal: AbortSignal) => Promise<T>, signal?: AbortSignal): Promise<T> {

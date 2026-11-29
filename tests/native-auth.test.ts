@@ -2,7 +2,7 @@ import {beforeEach,describe,it,expect,vi} from 'vitest';
 const mock=vi.hoisted(()=>({tokens:vi.fn(),credential:vi.fn(),signin:vi.fn(),popup:vi.fn(),link:vi.fn(),reauth:vi.fn(),report:vi.fn(),auth:{currentUser:null as null|{uid:string;email:string},authStateReady:vi.fn()}}));
 vi.mock('../src/native/platform',()=>({isNativeApp:true,clientOrigin:()=> 'capacitor://localhost',shareOrigin:()=> 'https://moim-juno.web.app'}));
 vi.mock('../src/native/google',()=>({nativeGoogleTokens:mock.tokens}));
-vi.mock('../src/lib/firebase',()=>({auth:mock.auth,isDemo:false}));
+vi.mock('../src/lib/firebase-auth',()=>({auth:mock.auth,isDemo:false}));
 vi.mock('../src/lib/transaction',()=>({runAppTransaction:vi.fn()}));
 vi.mock('../src/lib/telemetry',()=>({reportError:mock.report}));
 vi.mock('firebase/auth',()=>({GoogleAuthProvider:class{static credential=mock.credential;setCustomParameters(){}},signInWithPopup:mock.popup,signInWithCredential:mock.signin,linkWithCredential:mock.link,linkWithPopup:mock.popup,reauthenticateWithCredential:mock.reauth,reauthenticateWithPopup:mock.popup,onAuthStateChanged:vi.fn(),signInWithCustomToken:vi.fn(),signOut:vi.fn()}));

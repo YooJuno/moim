@@ -5,7 +5,7 @@ import { Button, IconButton } from '../components/ui';
 import { startSocialAuth, useAuthProviderConfig } from '../lib/social-auth';
 import type { SocialProvider } from '../lib/social-auth';
 import { errorMessage } from '../lib/utils';
-import { KakaoMark } from '../components/AccountConnections';
+import { KakaoMark } from '../components/KakaoMark';
 import { LoginPreview } from '../components/LoginPreview';
 import { ExternalBrowserLogin } from '../components/ExternalBrowserLogin';
 import { isKakaoInAppBrowser } from '../lib/external-browser';

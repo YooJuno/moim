@@ -15,6 +15,34 @@ let environment: RulesTestEnvironment;
 let leaderId:string;
 let pendingId:string;
 
+test('signed-out startup defers the member app, and member pages subscribe to their data on first visit', async ({page}) => {
+  const scripts = new Set<string>();
+  const watched = new Set<string>();
+  page.on('request', request => {
+    const url = new URL(request.url());
+    scripts.add(url.pathname);
+    if (!url.pathname.endsWith('Firestore/Listen/channel')) return;
+    const body = new URLSearchParams(request.postData() ?? '');
+    for (const value of body.values()) {
+      for (const match of value.matchAll(/"collectionId"\s*:\s*"([^"]+)"/g)) watched.add(match[1]);
+    }
+  });
+  await page.goto('/');
+  await expect(page.getByRole('heading', {name:'로그인',exact:true})).toBeVisible();
+  expect(scripts.has('/src/MemberApp.tsx')).toBe(false);
+  await login(page,leaderEmail);
+  await expect(page.getByRole('heading', {name:'Firebase 연동 검증',exact:true})).toBeVisible();
+  await expect.poll(() => watched.has('events')).toBe(true);
+  for (const collection of ['posts','comments','ledger','places','ballots','ballotResponses']) expect(watched.has(collection)).toBe(false);
+  await page.locator('.desktop-nav').getByRole('link', {name:'게시판',exact:true}).click();
+  await expect(page.locator('.board-post-row').filter({hasText:'열람용 공지'})).toBeVisible();
+  expect(watched.has('posts')).toBe(true);
+  expect(watched.has('ledger')).toBe(false);
+  await page.locator('.desktop-nav').getByRole('link', {name:'회계 장부',exact:true}).click();
+  await expect(page.getByRole('heading', {name:'회계 장부',exact:true})).toBeVisible();
+  expect(watched.has('ledger')).toBe(true);
+});
+
 test('an Auth network failure during an atomic read returns without poisoning Firestore retries', async ({page})=>{
   await login(page,leaderEmail);
   const result=await page.evaluate(async()=>{
@@ -178,7 +206,8 @@ test('open poll, event, venue and ledger editors cannot recreate records deleted
   const remove = async (collection: string, id: string) => environment.withSecurityRulesDisabled(async context => { const { deleteDoc } = await import('firebase/firestore'); await deleteDoc(doc(context.firestore(), collection, id)); });
   await login(page, leaderEmail);
   await page.goto(`/polls?poll=${pollId}`);
-  await page.getByRole('dialog').getByRole('button', { name: '투표 수정', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: '투표 메뉴', exact: true }).click();
+  await page.getByRole('dialog').getByRole('menuitem', { name: '투표 수정', exact: true }).click();
   await remove('polls', pollId);
   await expect(page.locator('.poll-card').filter({ hasText: '삭제 중 투표 편집' })).toHaveCount(0);
   await page.getByRole('dialog').getByRole('button', { name: '수정하고 열기', exact: true }).click();
@@ -199,7 +228,7 @@ test('open poll, event, venue and ledger editors cannot recreate records deleted
   await expect(page.getByText('이미 삭제된 장소 투표예요. 일정에서 다시 확인해 주세요.', { exact: true })).toBeVisible();
 
   await page.goto('/ledger');
-  await page.getByRole('button', { name: '전체 보기', exact: true }).click();
+  await page.locator('.ledger-all-months').click();
   await page.getByRole('button', { name: '삭제 중 회계 편집 수정', exact: true }).click();
   await remove('ledger', entryId);
   await expect(page.locator('.ledger-row').filter({ hasText: '삭제 중 회계 편집' })).toHaveCount(0);
@@ -362,7 +391,7 @@ async function createAccount(email:string):Promise<string> {
 async function login(page:Page,email:string) {
   await page.goto('/');
   await page.evaluate(async ({email,password})=>{
-    const firebase=await import('/src/lib/firebase.ts');
+    const firebase=await import('/src/lib/firebase-auth.ts');
     const source=await (await fetch('/src/lib/store.tsx')).text();
     const path=source.match(/from\s+["']([^"']*firebase_auth[^"']*)["']/)?.[1];
     if(!path)throw new Error('Firebase Auth module was not found in Vite imports.');
@@ -606,7 +635,13 @@ test('real Firebase account preferences preserve private contact and birthday fi
 
 test('an administrator removes a real member and logging in again cannot restore membership',async({page})=>{
  const email='removed-integration@example.com',id=await createAccount(email),now=new Date().toISOString();
- await environment.withSecurityRulesDisabled(async context=>{const {setDoc}=await import('firebase/firestore'),db=context.firestore();await setDoc(doc(db,'members',id),{id,name:'삭제 검증 멤버',email,role:'member',status:'active',canCreatePoll:true,joinedAt:now});await setDoc(doc(db,'profiles',id),{id,phone:'010-0000-0000',area:'테스트 지역',birthday:'02-20'});});
+ await environment.withSecurityRulesDisabled(async context=>{
+   const db=context.firestore(),batch=writeBatch(db);
+   batch.update(doc(db,'profiles',leaderId),{language:'ko'});
+   batch.set(doc(db,'members',id),{id,name:'삭제 검증 멤버',email,role:'member',status:'active',canCreatePoll:true,joinedAt:now});
+   batch.set(doc(db,'profiles',id),{id,phone:'010-0000-0000',area:'테스트 지역',birthday:'02-20'});
+   await batch.commit();
+ });
  await login(page,leaderEmail);await page.goto('/members');const row=page.locator('.member-row').filter({hasText:'삭제 검증 멤버'});await row.getByRole('button',{name:'삭제 검증 멤버 관리',exact:true}).click();const dialog=page.getByRole('dialog');await dialog.getByRole('button',{name:'멤버 삭제',exact:true}).click();await dialog.getByRole('button',{name:'삭제',exact:true}).click();await expect(row).toHaveCount(0);
  await environment.withSecurityRulesDisabled(async context=>{const db=context.firestore();expect((await getDoc(doc(db,'members',id))).data()).toMatchObject({status:'rejected',role:'member',canCreatePoll:false,removedBy:leaderId});expect((await getDoc(doc(db,'profiles',id))).data()).toEqual({id,phone:'',area:''});});
  await login(page,email);await expect(page.getByRole('heading',{name:'가입 승인 거절',exact:true})).toBeVisible();await expect(page.locator('.topbar')).toHaveCount(0);await page.reload();await expect(page.getByRole('heading',{name:'가입 승인 거절',exact:true})).toBeVisible();

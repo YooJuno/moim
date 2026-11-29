@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { GoogleAuthProvider, linkWithCredential, linkWithPopup, signInWithCustomToken, signOut } from 'firebase/auth';
-import { auth } from './firebase';
+import { auth } from './firebase-auth';
 import { getAuthAPIURL } from './api-url';
 import { reportError } from './telemetry';
 import { getServiceConfig } from './service-config';

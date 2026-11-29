@@ -11,19 +11,17 @@ export interface PollAvailabilityWindow {
   startSlotId: string;
   endSlotId: string;
 }
-export function sortPollResults(windows: PollAvailabilityWindow[]): PollAvailabilityWindow[] {
-  return windows.slice().sort((a, b) => {
-    const duration = b.durationMinutes - a.durationMinutes;
-    const participants = b.memberIds.length - a.memberIds.length;
-    return participants || duration
-      || a.date.localeCompare(b.date) || a.start.localeCompare(b.start) || a.end.localeCompare(b.end)
-      || a.memberIds.join('\0').localeCompare(b.memberIds.join('\0'));
-  });
+function compareResults(a: PollAvailabilityWindow, b: PollAvailabilityWindow): number {
+  return b.memberIds.length - a.memberIds.length || b.durationMinutes - a.durationMinutes
+    || a.date.localeCompare(b.date) || a.start.localeCompare(b.start) || a.end.localeCompare(b.end)
+    || a.memberIds.join('\0').localeCompare(b.memberIds.join('\0'));
 }
 
-/** Each result keeps the same participants available throughout its entire time range. */
-export function getPollAvailabilityWindows(poll: Pick<Poll, 'id' | 'slots'>, votes: Vote[], minParticipants = 1): PollAvailabilityWindow[] {
-  const minimum = Number.isFinite(minParticipants) ? Math.max(1, Math.ceil(minParticipants)) : 1;
+export function sortPollResults(windows: PollAvailabilityWindow[]): PollAvailabilityWindow[] {
+  return windows.slice().sort(compareResults);
+}
+
+function indexAvailability(poll: Pick<Poll, 'id' | 'slots'>, votes: Vote[]) {
   const latest = new Map<string, Vote>();
   for (const vote of votes) {
     if (vote.pollId !== poll.id) continue;
@@ -39,10 +37,46 @@ export function getPollAvailabilityWindows(poll: Pick<Poll, 'id' | 'slots'>, vot
     if (!(timeToMinutes(slot.end) > timeToMinutes(slot.start))) continue;
     const slots = byDate.get(slot.date) ?? []; slots.push(slot); byDate.set(slot.date, slots);
   }
+  for (const slots of byDate.values()) {
+    slots.sort((a, b) => a.start.localeCompare(b.start) || a.end.localeCompare(b.end) || a.id.localeCompare(b.id));
+  }
+  return {available, byDate};
+}
+
+/** A highest-ranked range retains the same peak-sized cohort across every adjacent slot. */
+export function getBestPollAvailability(poll: Pick<Poll, 'id' | 'slots'>, votes: Vote[]): PollAvailabilityWindow | undefined {
+  const {available, byDate} = indexAvailability(poll, votes);
+  let peak = 0;
+  for (const slots of byDate.values()) {
+    for (const slot of slots) peak = Math.max(peak, available.get(slot.id)?.size ?? 0);
+  }
+  if (!peak) return;
+  let best: PollAvailabilityWindow | undefined;
+  for (const [date, slots] of byDate) {
+    let current: PollAvailabilityWindow | undefined;
+    for (const slot of slots) {
+      const members = available.get(slot.id);
+      if (members?.size !== peak) { current = undefined; continue; }
+      if (current?.end === slot.start && current.memberIds.every(id => members.has(id))) {
+        current = {...current,end:slot.end,endSlotId:slot.id,durationMinutes:timeToMinutes(slot.end)-timeToMinutes(current.start)};
+      } else {
+        // Reuse the sorted names for identical adjacent cohorts even across gaps.
+        const memberIds = current?.memberIds.every(id => members.has(id)) ? current.memberIds : [...members].sort();
+        current = {date,start:slot.start,end:slot.end,startSlotId:slot.id,endSlotId:slot.id,durationMinutes:timeToMinutes(slot.end)-timeToMinutes(slot.start),memberIds};
+      }
+      if (!best || compareResults(current,best)<0) best = current;
+    }
+  }
+  return best;
+}
+
+/** Each result keeps the same participants available throughout its entire time range. */
+export function getPollAvailabilityWindows(poll: Pick<Poll, 'id' | 'slots'>, votes: Vote[], minParticipants = 1): PollAvailabilityWindow[] {
+  const minimum = Number.isFinite(minParticipants) ? Math.max(1, Math.ceil(minParticipants)) : 1;
+  const {available, byDate} = indexAvailability(poll, votes);
   const cohorts = new Map<string, PollAvailabilityWindow[]>();
   const seen = new Set<string>();
-  for (const [date, candidates] of byDate) {
-    const slots = candidates.slice().sort((a, b) => a.start.localeCompare(b.start) || a.end.localeCompare(b.end) || a.id.localeCompare(b.id));
+  for (const [date, slots] of byDate) {
     for (let first = 0; first < slots.length; first++) {
       let members = new Set(available.get(slots[first].id) ?? []);
       for (let last = first; last < slots.length; last++) {

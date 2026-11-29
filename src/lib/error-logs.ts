@@ -1,4 +1,4 @@
-import { auth } from './firebase';
+import { auth } from './firebase-auth';
 import { getAuthAPIURL } from './api-url';
 import { TELEMETRY_CODES, TELEMETRY_CONTEXTS, TELEMETRY_KINDS, TELEMETRY_ROUTES } from '../../shared/error-telemetry';
 import type { ErrorLogEntry, ErrorLogResponse } from '../../shared/error-telemetry';

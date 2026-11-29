@@ -1,5 +1,6 @@
 import type { Poll, PollSlot } from './types';
 import { uid } from './utils';
+import { slotPosition } from './poll-grid';
 
 export const timeToMinutes = (value: string) => { const [hours, minutes] = value.split(':').map(Number); return hours * 60 + minutes; };
 const minutesToTime = (value: number) => `${String(Math.floor(value / 60)).padStart(2, '0')}:${String(value % 60).padStart(2, '0')}`;
@@ -21,6 +22,11 @@ export function pollTimeWindows(poll: Poll | undefined): PollSlot[] {
 
 export function expandTimeWindows(windows: PollSlot[], unit: 30 | 60, previousSlots: PollSlot[] = []): PollSlot[] {
   const ordered = windows.slice().sort((a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start));
+  const existingIds = new Map<string,string>();
+  for (const slot of previousSlots) {
+    const position = slotPosition(slot.date,slot.start,slot.end);
+    if (!existingIds.has(position)) existingIds.set(position,slot.id);
+  }
   const slots: PollSlot[] = [];
   for (let index = 0; index < ordered.length; index++) {
     const window = ordered[index]; const start = timeToMinutes(window.start); const end = timeToMinutes(window.end);
@@ -30,8 +36,8 @@ export function expandTimeWindows(windows: PollSlot[], unit: 30 | 60, previousSl
     if (previous && previous.date === window.date && previous.end > window.start) throw new Error('같은 날짜에 겹치는 시간대가 있어요.');
     for (let minute = start; minute < end; minute += unit) {
       const segmentStart = minutesToTime(minute); const segmentEnd = minutesToTime(minute + unit);
-      const original = previousSlots.find(slot => slot.date === window.date && slot.start === segmentStart && slot.end === segmentEnd);
-      slots.push({ id: original?.id ?? uid(), date: window.date, start: segmentStart, end: segmentEnd });
+      const id = existingIds.get(slotPosition(window.date,segmentStart,segmentEnd)) ?? uid();
+      slots.push({ id, date: window.date, start: segmentStart, end: segmentEnd });
     }
   }
   return slots;

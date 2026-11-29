@@ -2,7 +2,7 @@ import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import { webcrypto } from 'node:crypto';
 
 const sdk=vi.hoisted(()=>({auth:{currentUser:null as null|{uid:string;getIdToken:ReturnType<typeof vi.fn>},authStateReady:vi.fn()},signin:vi.fn(),signout:vi.fn(),link:vi.fn()}));
-vi.mock('../src/lib/firebase',()=>({auth:sdk.auth}));
+vi.mock('../src/lib/firebase-auth',()=>({auth:sdk.auth}));
 vi.mock('firebase/auth',()=>({GoogleAuthProvider:class{setCustomParameters(){}},linkWithPopup:sdk.link,signInWithCustomToken:sdk.signin,signOut:sdk.signout}));
 import { addToKakaoCalendar, createSocialProof, exchangeSocialCallback, fetchAuthProviderConfig, getAccountProviders, flushKakaoCalendar, setKakaoCalendarAutomatic, getAuthAPIURL, linkGoogleAccount, SOCIAL_ATTEMPT_KEY, startSocialAuth } from '../src/lib/social-auth';
 

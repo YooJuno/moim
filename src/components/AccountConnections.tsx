@@ -2,7 +2,8 @@ import { useI18n } from "../lib/preferences";
 import { useCallback, useEffect, useState } from 'react';
 import { Link2 } from 'lucide-react';
 import { useApp } from '../lib/store';
-import { auth } from '../lib/firebase';
+import { auth } from '../lib/firebase-auth';
+import { KakaoMark } from './KakaoMark';
 import { getAccountProviders, setKakaoCalendarAutomatic, linkGoogleAccount, startSocialAuth, useAuthProviderConfig } from '../lib/social-auth';
 import type { AccountProviders, SocialProvider } from '../lib/social-auth';
 import { errorMessage } from '../lib/utils';
@@ -70,4 +71,3 @@ export function AccountConnections() {
     {!app.isDemo && config.enabled && <p className="account-connection-note">{t("기존 계정은 로그인 후 연결해 주세요.")}</p>}{error && <div className="account-connection-error"><p role="alert">{error}</p><Button variant="ghost" size="sm" onClick={refresh} disabled={loading}>{t("다시 확인")}</Button></div>}
   </div>;
 }
-export function KakaoMark() { return <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 4C6.48 4 2 7.36 2 11.5c0 2.66 1.85 5 4.65 6.33l-.88 3.23a.32.32 0 0 0 .49.34l3.85-2.58c.61.11 1.24.18 1.89.18 5.52 0 10-3.36 10-7.5S17.52 4 12 4Z"/></svg>; }

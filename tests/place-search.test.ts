@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const sdk = vi.hoisted(() => ({ auth: { authStateReady: vi.fn(), currentUser: null as null | { uid: string; getIdToken: ReturnType<typeof vi.fn> } } }));
-vi.mock('../src/lib/firebase', () => ({ auth: sdk.auth }));
+vi.mock('../src/lib/firebase-auth', () => ({ auth: sdk.auth }));
 import { isPlaceSearchReady, parsePlaces, searchPlaces } from '../src/lib/place-search';
 
 import { clearServiceConfigCache } from '../src/lib/service-config';

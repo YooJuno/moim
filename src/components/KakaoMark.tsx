@@ -1,0 +1,1 @@
+export function KakaoMark() { return <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 4C6.48 4 2 7.36 2 11.5c0 2.66 1.85 5 4.65 6.33l-.88 3.23a.32.32 0 0 0 .49.34l3.85-2.58c.61.11 1.24.18 1.89.18 5.52 0 10-3.36 10-7.5S17.52 4 12 4Z"/></svg>; }

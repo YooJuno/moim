@@ -1,6 +1,6 @@
 import { beforeEach, afterEach, expect, it, vi } from 'vitest';
 const sdk=vi.hoisted(()=>({auth:{currentUser:null as null|{uid:string;getIdToken:ReturnType<typeof vi.fn>},authStateReady:vi.fn()}}));
-vi.mock('../src/lib/firebase',()=>({auth:sdk.auth}));
+vi.mock('../src/lib/firebase-auth',()=>({auth:sdk.auth}));
 import { withAuthenticatedRequest } from '../src/lib/authenticated-request';
 beforeEach(()=>{sdk.auth.currentUser={uid:'member',getIdToken:vi.fn().mockResolvedValue('test-token')};sdk.auth.authStateReady.mockReset().mockResolvedValue(undefined);});
 afterEach(()=>vi.useRealTimers());

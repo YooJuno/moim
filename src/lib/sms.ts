@@ -1,4 +1,4 @@
-import {auth} from './firebase';
+import {auth} from './firebase-auth';
 import {getAuthAPIURL} from './social-auth';
 export type SmsStatus='ready'|'accepted'|'rejected'|'unknown'|'processing'|'missing_phone'|'invalid_phone'|'duplicate';
 export interface SmsRecipient {memberId:string;name:string;phone:string;status:SmsStatus}

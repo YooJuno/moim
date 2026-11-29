@@ -1,6 +1,6 @@
 import { useI18n } from "../lib/preferences";
 import { useDraftClose } from '../components/useDraftClose';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { ArrowRight, Camera, FileText, Heart, ImagePlus, MessageCircle, Megaphone, MoreHorizontal, Paperclip, Pencil, Pin, Plus, Search, Send, Trash2, X } from 'lucide-react';
 import { useApp } from '../lib/store';
@@ -27,7 +27,16 @@ export function Board() {
     useEffect(() => { if (!app.canParticipate)
         setEditor(null); }, [app.canParticipate]);
     const selectedPost = app.posts.find(post => post.id === params.get('post'));
-    const filtered = app.posts.filter(post => (category === 'all' || boardCategory(post.category) === category) && `${post.title} ${post.body} ${memberName(app.members, post.authorId)}`.toLocaleLowerCase().includes(search.toLocaleLowerCase())).sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.createdAt.localeCompare(a.createdAt));
+    const authors = useMemo(() => new Map(app.members.map(member => [member.id,member])), [app.members]);
+    const sorted = useMemo(() => app.posts.slice().sort((a,b) => Number(b.pinned) - Number(a.pinned) || b.createdAt.localeCompare(a.createdAt)), [app.posts]);
+    const query = search.toLocaleLowerCase();
+    const filtered = sorted.filter(post => (category === 'all' || boardCategory(post.category) === category)
+        && (!query || `${post.title} ${post.body} ${authors.get(post.authorId)?.name ?? memberName([],post.authorId)}`.toLocaleLowerCase().includes(query)));
+    const commentCounts = useMemo(() => {
+        const counts = new Map<string,number>();
+        for (const comment of app.comments) counts.set(comment.postId,(counts.get(comment.postId) ?? 0)+1);
+        return counts;
+    }, [app.comments]);
     function changeCategory(value: string) { setParams(value === 'all' ? {} : { category: value }); }
     function openPost(id: string) { const next = new URLSearchParams(params); next.set('post', id); setParams(next); }
     function closePost() { const next = new URLSearchParams(params); next.delete('post'); setParams(next); }
@@ -48,13 +57,13 @@ export function Board() {
     </div> : <div className="card board-list">
       <div className="board-list-head"><span>{t("이야기 {0}", {"0":filtered.length})}</span><span>{t("최신순")}</span></div>
       {filtered.map(post => {
-                const author = app.members.find(member => member.id === post.authorId);
+                const author = authors.get(post.authorId);
                 const Icon = categoryIcons[post.category];
                 return <button className="board-post-row" key={post.id} onClick={() => openPost(post.id)}>
         <div className={`board-post-icon ${boardCategory(post.category)}`}><Icon size={21}/></div>
         <div className="board-post-content"><div className="board-post-top"><span>{t(categoryLabels[post.category])}</span>{post.pinned && <Badge tone="blue"><Pin size={11}/>{t("고정")}</Badge>}</div><h3>{post.title}</h3><p>{post.body}</p><div className="board-post-meta"><Avatar member={author} name={memberName(app.members, post.authorId)} size={20}/><span>{memberName(app.members, post.authorId)}</span><span>·</span><span>{relativeDate(post.createdAt)}</span></div></div>
         {post.images.length > 0 && <img className="board-row-thumb" src={post.images[0]} alt="" loading="lazy"/>}
-        <div className="board-post-counts"><span><Heart size={15}/>{post.likedBy.length}</span><span><MessageCircle size={15}/>{app.comments.filter(comment => comment.postId === post.id).length}</span>{!!post.attachments?.length && <span aria-label={t('첨부 파일 {0}개', { '0': post.attachments.length })}><Paperclip size={15}/>{post.attachments.length}</span>}</div><ArrowRight className="board-row-arrow" size={17}/>
+        <div className="board-post-counts"><span><Heart size={15}/>{post.likedBy.length}</span><span><MessageCircle size={15}/>{commentCounts.get(post.id) ?? 0}</span>{!!post.attachments?.length && <span aria-label={t('첨부 파일 {0}개', { '0': post.attachments.length })}><Paperclip size={15}/>{post.attachments.length}</span>}</div><ArrowRight className="board-row-arrow" size={17}/>
       </button>;
             })}
     </div>}

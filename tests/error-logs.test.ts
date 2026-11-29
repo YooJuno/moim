@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const sdk = vi.hoisted(() => ({ auth: { currentUser: null as null | { uid: string; getIdToken: ReturnType<typeof vi.fn> } } }));
-vi.mock('../src/lib/firebase', () => ({ auth: sdk.auth }));
+vi.mock('../src/lib/firebase-auth', () => ({ auth: sdk.auth }));
 import { getErrorLogs, parseErrorLogs } from '../src/lib/error-logs';
 
 const entry = { id: 'slot-001', source: 'client', kind: 'auth', code: 'auth/popup-blocked', context: 'google-signin', route: '/', release: 'abcdef0-20261026T120000Z', fingerprint: 'a'.repeat(64), count: 2, firstSeenAt: '2026-10-26T12:00:00.000Z', lastSeenAt: '2026-10-26T12:05:00.000Z', frames: [{ file: 'bootstrap-abc.js', line: 2, column: 3 }] };

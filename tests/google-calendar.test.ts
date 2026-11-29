@@ -1,6 +1,6 @@
 import { beforeEach,afterEach,describe,expect,it,vi } from 'vitest';
 const mocks=vi.hoisted(()=>({scope:vi.fn(),reauth:vi.fn(async()=>({user:{uid:'leader'}})),current:{uid:'leader',email:'leader@example.com'}}));
-vi.mock('../src/lib/firebase',()=>({auth:{currentUser:mocks.current},isDemo:false}));
+vi.mock('../src/lib/firebase-auth',()=>({auth:{currentUser:mocks.current},isDemo:false}));
 vi.mock('firebase/auth',()=>({GoogleAuthProvider:class{addScope=mocks.scope;setCustomParameters(){}static credentialFromResult(){return {accessToken:'test-token-only'};}},reauthenticateWithPopup:mocks.reauth,onAuthStateChanged:()=>()=>{}}));
 import { buildGoogleCalendarPayload,calendarSignature,connectGoogleCalendar,hasGoogleCalendarAccess,syncGoogleCalendarEvent } from '../src/lib/google-calendar';
 const event={id:'event-1',title:'저녁 모임',description:'준비물',date:'2026-11-01',start:'18:00',end:'21:00',location:'서울',creatorId:'leader',createdAt:''};
