@@ -1,7 +1,7 @@
 import { useI18n } from "../lib/preferences";
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { BellRing, Check, Clock3, Play, Share2, Square, Trophy, Users, X } from 'lucide-react';
+import { BellRing, Check, ChevronRight, Clock3, Play, Share2, Square, Trophy, Users, X } from 'lucide-react';
 import { useApp } from '../lib/store';
 import type { MoimEvent } from '../lib/types';
 import { mvpWindow } from '../lib/mvp';
@@ -16,12 +16,15 @@ function wasDismissed(key: string) { try {
 catch {
     return false;
 } }
-export function MvpVoting({ event }: {
+export function MvpVoting({ event, onOpenDetails }: {
     event: MoimEvent;
+    onOpenDetails?: () => void;
 }) {
     const { t } = useI18n();
     const app = useApp(), toast = useToast();
     const window = mvpWindow(event, app.now);
+    const scheduled = !window.isOpen && !window.isClosed;
+    const canStart = app.isAdmin && window.canStart;
     const attending = new Set(app.rsvps.filter(item => item.eventId === event.id && item.status === 'going').map(item => item.memberId));
     const candidates = app.members.filter(member => member.status === 'active' && attending.has(member.id));
     const votes = app.mvpVotes.filter(vote => vote.eventId === event.id && attending.has(vote.memberId) && candidates.some(member => member.id === vote.candidateId));
@@ -58,22 +61,31 @@ export function MvpVoting({ event }: {
     finally {
         setBusy(false);
     } };
-    return <section className="mvp-section" aria-label={t("MVP 투표")}>
+    if (scheduled && onOpenDetails && !canStart) return null;
+    if (window.isClosed && onOpenDetails) {
+        return <section className="mvp-section mvp-compact" aria-label={t("MVP 투표")}>
+            <button type="button" className="mvp-results-link" onClick={onOpenDetails}>
+                <Trophy size={18} aria-hidden="true"/>{t("MVP 투표")}<span>{t("결과 보기")}<ChevronRight size={16} aria-hidden="true"/></span>
+            </button>
+        </section>;
+    }
+    return <section className={`mvp-section${scheduled ? ' mvp-compact' : ''}`} aria-label={t("MVP 투표")}>
     <div className="section-head">
-        <h3><Trophy size={18}/>{t("MVP 투표")}</h3>
+        <h3><Trophy size={18} aria-hidden="true"/>{t("MVP 투표")}</h3>
         <div className="mvp-actions">
-            <Badge tone={window.isOpen ? 'blue' : window.isClosed ? 'gray' : 'orange'}>{window.isOpen ? t("투표 중") : window.isClosed ? t("마감") : t("예정")}</Badge>
+            {(!scheduled || !onOpenDetails) && <Badge tone={window.isOpen ? 'blue' : 'gray'}>{window.isOpen ? t("투표 중") : window.isClosed ? t("마감") : t("예정")}</Badge>}
             {app.canParticipate && <IconButton label={t('MVP 투표 공유')} icon={Share2} onClick={() => setSharing(true)}/>}
+            {canStart && <Button size="sm" variant="secondary" icon={Play} loading={changing} disabled={!candidates.length} onClick={() => void changeVoting('start')}>{t('투표 시작')}</Button>}
         </div>
     </div>
-    <p className="mvp-status">{!window.isOpen && !window.isClosed ? <><Clock3 size={14}/>{t("투표 시작 \u00B7")} {formatTime(window.opens)}</> : <>{t("참석자 {0}명 · 응답 {1}명", {"0":candidates.length,"1":votes.length})}</>}</p>
+    {scheduled ? (!onOpenDetails && <p className="mvp-status"><Clock3 size={14} aria-hidden="true"/>{t("투표 시작 \u00B7")} {formatTime(window.opens)}</p>) : <>
+    <p className="mvp-status">{t("참석자 {0}명 · 응답 {1}명", {"0":candidates.length,"1":votes.length})}</p>
     {candidates.length ? <div className="mvp-candidates">{candidates.map(member => { const count = votes.filter(vote => vote.candidateId === member.id).length; return <button type="button" key={member.id} className={`mvp-candidate ${selected === member.id ? 'is-selected' : ''}`} disabled={!window.isOpen || !eligible || busy} aria-pressed={selected === member.id} aria-label={t("{0} MVP 선택", { "0": member.name })} onClick={() => setSelected(member.id)}><Avatar member={member} size={34}/><strong>{member.name}</strong>{window.isClosed && top > 0 && count === top && <Trophy size={16} className="mvp-winner"/>}<span>{count}{t("표")}</span>{selected === member.id && <Check size={16}/>}</button>; })}</div> : <div className="mvp-empty"><Users size={20}/>{t("참석자가 없어요.")}</div>}
-    {window.isOpen && eligible ? <div className="mvp-submit"><span>{formatTime(window.closes)} {t("마감")}</span><Button size="sm" icon={Check} disabled={!selected || selected === own?.candidateId} loading={busy} onClick={() => void save()}>{own ? t("투표 변경") : t("투표하기")}</Button></div> : window.isOpen ? <p className="mvp-hint">{t("참석자로 등록한 멤버만 투표할 수 있어요.")}</p> : !window.isClosed ? <p className="mvp-hint">{t("\u2018참여해요\u2019로 등록한 명단이 자동으로 후보가 됩니다.")}</p> : null}
-    {app.isAdmin && (window.canStart || window.isOpen) && <div className="mvp-admin-actions">
-        {window.canStart
-            ? <Button size="sm" variant="secondary" icon={Play} loading={changing} disabled={!candidates.length} onClick={() => void changeVoting('start')}>{t('투표 시작')}</Button>
-            : <Button size="sm" variant="secondary" icon={Square} disabled={changing} onClick={() => setConfirmClose(true)}>{t('투표 종료')}</Button>}
+    {window.isOpen && (eligible ? <div className="mvp-submit"><span>{formatTime(window.closes)} {t("마감")}</span><Button size="sm" icon={Check} disabled={!selected || selected === own?.candidateId} loading={busy} onClick={() => void save()}>{own ? t("투표 변경") : t("투표하기")}</Button></div> : <p className="mvp-hint">{t("참석자로 등록한 멤버만 투표할 수 있어요.")}</p>)}
+    {app.isAdmin && window.isOpen && <div className="mvp-admin-actions">
+        <Button size="sm" variant="secondary" icon={Square} disabled={changing} onClick={() => setConfirmClose(true)}>{t('투표 종료')}</Button>
     </div>}
+    </>}
     {sharing && <Suspense fallback={null}><InviteShare event={event} mvp onClose={() => setSharing(false)}/></Suspense>}
     {confirmClose && <Modal title={t('MVP 투표를 종료할까요?')} onClose={() => setConfirmClose(false)} busy={changing} footer={
         <><Button variant="secondary" disabled={changing} onClick={() => setConfirmClose(false)}>{t('취소')}</Button>

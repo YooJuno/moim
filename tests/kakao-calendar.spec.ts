@@ -62,7 +62,7 @@ test('automatic connection callback shows the connected state without another ad
 });
 
 for(const width of [320,390,1440]){
- test(`calendar actions keep connection states inside equal compact rows at ${width}px`,async({page})=>{
+ test(`calendar actions and their status icons fit on one row at ${width}px`,async({page})=>{
   await page.setViewportSize({width,height:900});await calendarMock(page,{consented:true,automatic:true,state:'synced'});
   await page.goto('/profile');await page.getByRole('button',{name:'저장하기',exact:true}).click();await attend(page);
   await page.evaluate(()=>{
@@ -74,9 +74,11 @@ for(const width of [320,390,1440]){
   });
   await page.reload();const group=page.getByRole('dialog').locator('.event-calendar-connections');
   const google=group.getByRole('button',{name:'Google 캘린더',exact:true}),kakao=group.getByRole('button',{name:'카카오 캘린더',exact:true});
-  await expect(google.locator('.calendar-connection-state')).toHaveText('연결됨');await expect(kakao.locator('.calendar-connection-state')).toHaveText('반영됨');
+  await expect(google).toHaveAccessibleDescription('연결됨');await expect(kakao).toHaveAccessibleDescription('반영됨');
   const g=(await google.boundingBox())!,k=(await kakao.boundingBox())!;
-  expect(g.width).toBe(k.width);expect(g.height).toBeGreaterThanOrEqual(44);expect(k.height).toBeGreaterThanOrEqual(44);expect((await group.boundingBox())!.height).toBeLessThanOrEqual(140);
+  expect(g.y).toBe(k.y);expect(g.x+g.width).toBeLessThan(k.x);
+  expect(g.height).toBeGreaterThanOrEqual(44);expect(k.height).toBeGreaterThanOrEqual(44);
+  expect((await group.boundingBox())!.height).toBeLessThanOrEqual(48);
   expect(await page.getByRole('dialog').evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
   await google.click();await expect(page.getByRole('dialog')).toHaveAccessibleName('Google 캘린더');
   expect(await page.evaluate(()=>(window as any).__calendarWrites??0)).toBe(0);

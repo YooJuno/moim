@@ -10,7 +10,7 @@
 .button.button-icon-only:focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; }
 .modal-header > h2 { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .modal-header-actions { display: flex; align-items: center; flex-shrink: 0; gap: 2px; }
-.modal-header-actions > .icon-button { flex-shrink: 0; }
+.modal-header-actions > .icon-button { flex-shrink: 0; width: 44px; height: 44px; }
 .action-menu { position: relative; display: inline-flex; }
 .action-menu > span { display: inline-flex; }
 .action-menu-list { position: absolute; z-index: 10; top: calc(100% + 6px); right: 0; min-width: 174px; padding: 6px; border: 1px solid var(--line, var(--surface-edf0f4)); border-radius: 12px; background: var(--surface, var(--surface-ffffff)); box-shadow: 0 8px 28px #172c4b1a; }

@@ -19,6 +19,7 @@ import { KakaoCalendarButton } from '../components/KakaoCalendar';
 import { CalendarConnectionButton } from '../components/CalendarConnectionButton';
 import { MvpVoting } from '../components/MvpVoting';
 import { googleCalendarIsCurrent, googleInviteRoster } from '../lib/google-calendar';
+import { mvpWindow } from '../lib/mvp';
 import { MonthGrid, MonthNavigation } from './ScheduleGrid';
 import { useDraftClose } from '../components/useDraftClose';
 import { saveFile } from '../native/files';
@@ -196,6 +197,10 @@ function EventDetail({ event, onClose, onMvp, onEdit, onDelete }: {
     const availableMembers = app.isAdmin ? app.members.filter(member =>
         member.status === 'active' && !member.removedAt && !responders.has(member.id),
     ) : [];
+    const calendarLink = app.isAdmin ? event.calendarLink : undefined;
+    const googleState = calendarLink && (googleCalendarIsCurrent(event, googleInviteRoster(
+        app.members, app.rsvps, event.id, calendarLink.ownerId, app.members.find(member => member.id === calendarLink.ownerId)?.email,
+    ).attending) ? 'connected' : 'changed');
     if (smsOpen)
         return <Suspense fallback={<Modal title={t("일정 문자 알림")} onClose={() => setSmsOpen(false)}><LoaderCircle className="spin" size={20} role="status" aria-label={t("불러오는 중")}/></Modal>}>
             <EventSms event={event} onClose={() => setSmsOpen(false)}/>
@@ -204,7 +209,13 @@ function EventDetail({ event, onClose, onMvp, onEdit, onDelete }: {
         return <InviteShare event={event} onClose={() => setShareOpen(false)}/>;
     if (calendarOpen)
         return <GoogleCalendarInvite event={event} onClose={() => setCalendarOpen(false)}/>;
-    return <><Modal title={event.title} onClose={onClose} headerActions={<IconButton className="event-mvp-shortcut" label={t("MVP 투표 바로가기")} icon={Trophy} onClick={onMvp}/>} footer={<div className="event-detail-footer"><div>{app.isAdmin && <><IconButton label={t("일정 수정")} icon={Pencil} onClick={onEdit}/><IconButton label={t("일정 삭제")} icon={Trash2} onClick={onDelete}/><IconButton label={t("문자 알림")} icon={MessageSquare} onClick={() => setSmsOpen(true)}/></>}<IconButton label={t("일정 공유")} icon={Share2} onClick={() => setShareOpen(true)}/><IconButton label={t("캘린더 파일 저장")} icon={Download} onClick={() => void downloadEvent(event).catch(error=>toast(errorMessage(error), 'error'))}/></div><Button icon={X} iconOnly variant="secondary" onClick={onClose}>{t("닫기")}</Button></div>}>
+    return <><Modal title={event.title} onClose={onClose}
+      headerActions={mvpWindow(event, app.now).isOpen && <IconButton className="event-mvp-shortcut" label={t("MVP 투표 바로가기")} icon={Trophy} onClick={onMvp}/>}
+      footer={<div className="event-detail-footer">
+        {app.isAdmin && <><IconButton label={t("일정 수정")} icon={Pencil} onClick={onEdit}/><IconButton label={t("일정 삭제")} icon={Trash2} onClick={onDelete}/><IconButton label={t("문자 알림")} icon={MessageSquare} onClick={() => setSmsOpen(true)}/></>}
+        <IconButton label={t("일정 공유")} icon={Share2} onClick={() => setShareOpen(true)}/>
+        <IconButton label={t("캘린더 파일 저장")} icon={Download} onClick={() => void downloadEvent(event).catch(error=>toast(errorMessage(error), 'error'))}/>
+      </div>}>
     <div className="event-detail-date"><div className="event-date-icon"><CalendarDays size={24}/></div><div><strong>{formatDate(event.date, { year: 'numeric', month: 'long', day: 'numeric', weekday: 'short' })}</strong><p>{event.start}–{event.end}{getHoliday(event.date) && <span className="event-holiday">{t(getHoliday(event.date) || "")}</span>}</p></div></div>
     <div className="event-location">
       <MapPin size={19} aria-hidden="true"/><span>{event.location || t("장소 추후 안내")}</span>
@@ -215,7 +226,11 @@ function EventDetail({ event, onClose, onMvp, onEdit, onDelete }: {
     </div>
     {event.description && <p className="event-description">{event.description}</p>}
     <EventRsvp key={`${event.id}:${app.user?.id}`} eventId={event.id} status={own?.status}/>
-    <div className="event-calendar-connections">{app.isAdmin && <CalendarConnectionButton provider="google" state={event.calendarLink ? !googleCalendarIsCurrent(event, googleInviteRoster(app.members, app.rsvps, event.id, event.calendarLink.ownerId, app.members.find(member => member.id === event.calendarLink?.ownerId)?.email).attending) ? 'changed' : 'connected' : undefined} onClick={() => setCalendarOpen(true)}/>}<KakaoCalendarButton event={event}/></div>
+    <div className="event-calendar-connections" role="group" aria-label={t("캘린더")}>
+      <span className="event-calendar-connections-label" aria-hidden="true">{t("캘린더")}</span>
+      {app.isAdmin && <CalendarConnectionButton provider="google" state={googleState} onClick={() => setCalendarOpen(true)}/>}
+      <KakaoCalendarButton event={event}/>
+    </div>
     <section className="event-people" aria-label={t("참석 멤버")}>
       <div className="event-people-heading">
         <h3>{t("참석 멤버")}<span>{going.length}{t("명")}</span></h3>
@@ -227,7 +242,7 @@ function EventDetail({ event, onClose, onMvp, onEdit, onDelete }: {
           return <div key={rsvp.id}><Avatar member={member} name={name} size={34}/><span>{name}</span></div>;
       })}</div>}
     </section>
-    <MvpVoting event={event}/>
+    <MvpVoting key={event.id} event={event} onOpenDetails={onMvp}/>
   </Modal>
   {app.isAdmin && locationOpen && <EventLocationEditor key={event.id} event={event} onClose={() => setLocationOpen(false)}/>}
   {app.isAdmin && attendeeOpen && <EventAttendeePicker key={event.id} eventId={event.id} members={availableMembers} onClose={() => setAttendeeOpen(false)}/>}

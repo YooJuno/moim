@@ -45,7 +45,7 @@ export function EmptyState({ icon: Icon, title, description, action }: {
     title: string;
     description?: string;
     action?: ReactNode;
-}) { return <div className="empty-state"><span className="empty-icon"><Icon size={27}/></span><h3>{title}</h3>{description && <p>{description}</p>}{action}</div>; }
+}) { return <div className="empty-state"><span className="empty-icon" aria-hidden="true"><Icon size={22}/></span><h3>{title}</h3>{description && <p>{description}</p>}{action}</div>; }
 const modalStack: string[] = [];
 export function Modal({ title, onClose, children, footer, headerActions, wide = false, className = '', busy = false }: {
     title: string;

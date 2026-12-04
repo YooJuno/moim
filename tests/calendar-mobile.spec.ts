@@ -56,6 +56,9 @@ test('schedule list puts events in the first viewport and keeps the view when op
   await card.click();
   const dialog = page.getByRole('dialog', { name: '커피 한 잔, 함께해요' });
   const shortcut = dialog.getByRole('button', { name: 'MVP 투표 바로가기' });
+  await expect(shortcut).toHaveCount(0);
+  await page.clock.setFixedTime(new Date('2026-10-27T16:00:00+09:00'));
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await expect(shortcut).toBeInViewport();
   await shortcut.click();
   await expect(dialog.getByRole('region', { name: 'MVP 투표' })).toBeVisible();

@@ -29,6 +29,7 @@ for (const width of [360, 1440]) {
 
   test(`a leader can add an unresponded attendee and choose a saved location at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 840 });
+    await page.clock.setFixedTime(new Date('2026-10-24T12:00:00+09:00'));
     await page.goto('/profile');
     await page.getByRole('button', { name: '저장하기', exact: true }).click();
     const before = await page.evaluate(() => {
@@ -55,7 +56,11 @@ for (const width of [360, 1440]) {
     await picker.getByRole('button', { name: '추가', exact: true }).click();
     await expect(picker).toHaveCount(0);
     await expect(attendees.getByText(before.member.name, { exact: true })).toBeVisible();
-    await expect(dialog.getByRole('region', { name: 'MVP 투표' }).getByRole('button', { name: `${before.member.name} MVP 선택` })).toBeVisible();
+    const candidate = dialog.getByRole('button', { name: `${before.member.name} MVP 선택` });
+    await expect(candidate).toHaveCount(0);
+    await page.clock.setFixedTime(new Date(`${before.event.date}T${before.event.end}:00+09:00`));
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await expect(candidate).toBeVisible();
 
     const editLocation = dialog.getByRole('button', { name: '일정 장소 수정', exact: true });
     await editLocation.click();

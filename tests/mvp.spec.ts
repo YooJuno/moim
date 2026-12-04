@@ -6,17 +6,44 @@ async function setTime(page:Page, time:string) {
 }
 test('MVP opens at the event end, alerts attendees and closes exactly one hour later',async({page})=>{
  await setTime(page,'2026-10-24T12:00:00+09:00');await page.goto('/calendar?event=event-coffee');
- const section=page.getByRole('region',{name:'MVP 투표'}); // semantic section with aria-label
- await expect(section.getByText('예정',{exact:true})).toBeVisible();await expect(section.getByRole('button',{name:'이준호 MVP 선택'})).toBeDisabled();
+ const section=page.getByRole('region',{name:'MVP 투표',exact:true});
+ await expect(section.getByRole('button',{name:'투표 시작',exact:true})).toBeVisible();
+ await expect(section.locator('.mvp-candidate')).toHaveCount(0);
+ expect((await section.boundingBox())!.height).toBeLessThan(60);
  await setTime(page,'2026-10-27T15:50:00+09:00');
- await expect(section.getByText('예정',{exact:true})).toBeVisible();await expect(page.locator('.mvp-alert')).toHaveCount(0);
+ await expect(section.locator('.mvp-candidate')).toHaveCount(0);await expect(page.locator('.mvp-alert')).toHaveCount(0);
  await setTime(page,'2026-10-27T16:00:00+09:00');
  await expect(page.locator('.mvp-alert')).toContainText('MVP 투표 시작');await expect(section.getByText('투표 중',{exact:true})).toBeVisible();
  await expect(section.locator('.mvp-submit')).toContainText('17:00 마감');
  await section.getByRole('button',{name:'이준호 MVP 선택'}).click();await section.getByRole('button',{name:'투표하기',exact:true}).click();await expect(section).toContainText('응답 1명');await expect(page.locator('.mvp-alert')).toHaveCount(0);
  await page.reload();await expect(page.getByRole('region',{name:'MVP 투표'}).getByRole('button',{name:'이준호 MVP 선택'})).toHaveAttribute('aria-pressed','true');
  await setTime(page,'2026-10-27T16:59:59+09:00');await expect(section.getByText('투표 중',{exact:true})).toBeVisible();
- await setTime(page,'2026-10-27T17:00:00+09:00');await expect(section.getByText('마감',{exact:true})).toBeVisible();await expect(section.getByRole('button',{name:'이준호 MVP 선택'})).toBeDisabled();
+ await setTime(page,'2026-10-27T17:00:00+09:00');
+ await expect(section.locator('.mvp-candidate')).toHaveCount(0);
+ await section.getByRole('button',{name:'MVP 투표 결과 보기',exact:true}).click();
+ await expect(section.getByText('마감',{exact:true})).toBeVisible();
+ await expect(section.getByRole('button',{name:'이준호 MVP 선택'})).toBeDisabled();
+});
+test('attendees see no MVP section before voting unless they open the shared link',async({page})=>{
+ await page.setViewportSize({width:320,height:720});
+ await setTime(page,'2026-10-24T12:00:00+09:00');
+ await page.goto('/profile');
+ await page.getByRole('button',{name:'저장하기',exact:true}).click();
+ await page.evaluate(()=>{
+  const data=JSON.parse(localStorage.getItem('moim-demo-v1')!);
+  data.members.find((member:{id:string})=>member.id==='demo-me').role='member';
+  localStorage.setItem('moim-demo-v1',JSON.stringify(data));
+ });
+ await page.goto('/calendar?event=event-coffee&mvp=1');
+ const section=page.getByRole('region',{name:'MVP 투표',exact:true});
+ await expect(section.getByText('예정',{exact:true})).toBeVisible();
+ await expect(section).toContainText('16:00');
+ await expect(section.locator('.mvp-candidate')).toHaveCount(0);
+ await page.getByRole('button',{name:'일정 보기',exact:true}).click();
+ await expect(section).toHaveCount(0);
+ await expect(page.getByRole('button',{name:'MVP 투표 바로가기',exact:true})).toHaveCount(0);
+ await setTime(page,'2026-10-27T16:00:00+09:00');
+ await expect(section.getByRole('button',{name:'이준호 MVP 선택'})).toBeEnabled();
 });
 test('nonattendees receive no MVP notification and cannot vote',async({page})=>{
  await setTime(page,'2026-10-24T12:00:00+09:00');await page.goto('/calendar?event=event-coffee');await page.getByRole('button',{name:'참석 여부 변경',exact:true}).click();await page.getByRole('button',{name:'어려워요',exact:true}).click();await expect(page.getByRole('region',{name:'참석 여부',exact:true})).toContainText('불참');await setTime(page,'2026-10-27T16:00:00+09:00');const section=page.getByRole('region',{name:'MVP 투표'});await expect(section).toContainText('참석자로 등록한 멤버만');await expect(section.getByRole('button',{name:'이준호 MVP 선택'})).toBeDisabled();await expect(page.locator('.mvp-alert')).toHaveCount(0);
@@ -95,10 +122,11 @@ test('confirming availability automatically enrolls full-range respondents for M
  await page.goto(`/calendar?event=${confirmed.event.id}`);
  await expect(page.getByRole('region',{name:'참석 여부',exact:true})).toContainText('참여 예정');
  const section=page.getByRole('region',{name:'MVP 투표'});
- await expect(section.locator('.mvp-candidate')).toHaveCount(2);
- await expect(section.getByRole('button',{name:'박서연 MVP 선택'})).toHaveCount(0);
+ await expect(section.locator('.mvp-candidate')).toHaveCount(0);
  await setTime(page,'2026-10-25T21:00:00+09:00');
  await expect(page.locator('.mvp-alert')).toContainText('MVP 투표 시작');
+ await expect(section.locator('.mvp-candidate')).toHaveCount(2);
+ await expect(section.getByRole('button',{name:'박서연 MVP 선택'})).toHaveCount(0);
  await section.getByRole('button',{name:'이준호 MVP 선택'}).click();
  await section.getByRole('button',{name:'투표하기',exact:true}).click();
  await expect(section).toContainText('응답 1명');

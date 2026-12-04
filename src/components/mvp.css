@@ -2,4 +2,15 @@
 
 .mvp-actions { display: flex; align-items: center; gap: 6px; }
 .mvp-admin-actions { display: flex; justify-content: flex-end; margin-top: 14px; }
+.mvp-section.mvp-compact { margin-top: 14px; padding-top: 6px; }
+.mvp-compact .section-head { min-height: 44px; margin-bottom: 0; gap: 6px; }
+.mvp-compact .mvp-status { margin: 0; padding-top: 4px; color: var(--text-6b7684); }
+.mvp-compact .mvp-actions { flex-wrap: wrap; justify-content: flex-end; gap: 2px; }
+.mvp-compact .mvp-actions :is(.button, .icon-button) { min-height: 44px; }
+.mvp-compact .mvp-actions .icon-button { min-width: 44px; }
+.mvp-results-link { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; border: 0; border-radius: 8px; padding: 0 4px; background: transparent; color: var(--text); font: inherit; font-size: 14px; font-weight: 650; cursor: pointer; }
+.mvp-results-link > svg { color: #cc9b49; }
+.mvp-results-link > span { display: inline-flex; align-items: center; gap: 3px; margin-inline-start: auto; color: var(--text-6b7684); font-size: 12px; font-weight: 500; }
+.mvp-results-link:hover { background: var(--surface-f7f9fc); }
+.mvp-results-link:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
 .mvp-detail .mvp-section { border-top: 0; margin-top: 0; padding-top: 0; }

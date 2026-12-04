@@ -60,11 +60,12 @@ export function Home() {
                   <span className="home-poll-response">{t('{0}/{1} 응답', { '0': votes.length, '1': active.length })}</span>
                 </div>
               </div>
-              <span className={`home-poll-action ${pending ? 'button button-primary button-sm' : voted ? 'is-complete' : ''}`}>
-                {voted && <Check size={14}/>}
-                {pending ? t('시간 선택하기') : voted ? t('참여 완료') : t('결과 보기')}
-                {!voted && <ChevronRight size={15}/>}
-              </span>
+              {pending
+                ? <span className="home-poll-action button button-primary button-sm">{t('시간 선택하기')}<ChevronRight size={15} aria-hidden="true"/></span>
+                : <span className={`home-poll-action${voted ? ' is-complete' : ''}`}>
+                    {voted ? <Check size={17} aria-hidden="true"/> : <ChevronRight size={17} aria-hidden="true"/>}
+                    <span className="sr-only">{voted ? t('참여 완료') : t('결과 보기')}</span>
+                  </span>}
             </Link>;
           })}
           {!openPolls.length && <p className="home-empty-line">{t('진행 중인 투표가 없어요.')}</p>}
@@ -77,15 +78,16 @@ export function Home() {
           <div className="home-event-summary">
             <div className="home-event-date" aria-hidden="true"><span>{formatDate(next.date, {month:'short'})}</span><strong>{new Date(`${next.date}T12:00:00`).getDate()}</strong></div>
             <div className="home-event-summary-copy"><h3 className="home-event-title">{next.title}</h3>
-              <p className="home-event-time"><Clock3 size={14} aria-hidden="true"/><span className="sr-only">{formatDate(next.date)}</span><span aria-hidden="true">{formatDate(next.date, { weekday: 'short' })}</span><strong>{next.start}–{next.end}</strong></p>
+              <div className="home-event-meta">
+                <p className="home-event-time"><Clock3 size={14} aria-hidden="true"/><span className="sr-only">{formatDate(next.date)}</span><span aria-hidden="true">{formatDate(next.date, { weekday: 'short' })}</span><strong>{next.start}–{next.end}</strong></p>
+                <span className="hero-attendees"><Users size={14} aria-hidden="true"/>{attendees.length}{t('명 참여')}</span>
+              </div>
             </div>
+            <Link to={`/calendar?event=${encodeURIComponent(next.id)}`} className="home-event-open icon-button" aria-label={t('일정 확인')} title={t('일정 확인')}><ArrowRight size={18} aria-hidden="true"/></Link>
           </div>
           <div className="home-event-details">
             <div><MapPin size={17}/><div className="hero-location-copy"><strong>{nextPlace || next.location || t('장소 미정')}</strong>{nextPlace && <small>{nextAddress}</small>}
             </div>{next.location && <div className="hero-location-links"><MapLinks location={next.location}/></div>}</div>
-          </div>
-          <div className="home-event-footer"><div className="hero-attendees"><Users size={14}/><span>{attendees.length}{t('명 참여')}</span></div>
-            <Link to={`/calendar?event=${encodeURIComponent(next.id)}`} className="home-event-open button button-secondary button-sm">{t('일정 확인')}<ArrowRight size={15}/></Link>
           </div>
         </> : <div className="home-panel-empty"><p>{t('예정된 일정이 없어요.')}</p><Link className="home-more" to="/calendar">{t('캘린더 열기')}<ChevronRight size={14}/></Link></div>}
       </section>

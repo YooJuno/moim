@@ -129,12 +129,19 @@ test('real Firebase poll confirmation atomically enrolls full-range attendees an
     for(const memberId of ['partial-range','empty-range',pendingId])expect((await getDoc(doc(db,'rsvps',`${eventId}_${memberId}`))).exists()).toBe(false);
   });
   await page.goto(`/calendar?event=${eventId}`);
+  const mvp = page.getByRole('region',{name:'MVP 투표',exact:true});
+  await expect(page.getByRole('region',{name:'참석 여부',exact:true})).toContainText('참여 예정');
+  await expect(mvp.locator('.mvp-candidate')).toHaveCount(0);
+  await mvp.getByRole('button',{name:'투표 시작',exact:true}).click();
+  await mvp.locator('.mvp-candidate').first().waitFor();
+  await expect(mvp.locator('.mvp-candidate')).toHaveCount(fullIds.length);
+  await page.getByRole('button',{name:'참석 여부 변경',exact:true}).click();
   await expect(page.getByRole('button',{name:'참여해요',exact:true})).toHaveAttribute('aria-pressed','true');
-  await expect(page.getByRole('region',{name:'MVP 투표'}).locator('.mvp-candidate')).toHaveCount(fullIds.length);
   await page.getByRole('button',{name:'어려워요',exact:true}).click();
+  await expect(page.getByRole('region',{name:'참석 여부',exact:true})).toContainText('불참');
   await page.reload();
-  await expect(page.getByRole('button',{name:'어려워요',exact:true})).toHaveAttribute('aria-pressed','true');
-  await expect(page.getByRole('region',{name:'MVP 투표'}).locator('.mvp-candidate')).toHaveCount(fullIds.length-1);
+  await expect(page.getByRole('region',{name:'참석 여부',exact:true})).toContainText('불참');
+  await expect(mvp.locator('.mvp-candidate')).toHaveCount(fullIds.length-1);
 });
 
 test('a shared link requires login and complete signup, then joins without approval when open membership is enabled',async({page})=>{
