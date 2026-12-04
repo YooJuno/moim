@@ -17,6 +17,18 @@ export async function exchangeProvider(provider:Provider,code:string,state:strin
  return {subject,name:name.slice(0,30),email:email.slice(0,320),...prefill,accessToken:token.access_token as string,...(typeof token.refresh_token==='string'?{refreshToken:token.refresh_token}:{}),expiresAt:Date.now()+Math.max(60,Math.min(Number(token.expires_in)||3600,86400))*1000,scopes};
 }
 export async function refreshKakao(refreshToken:string,env:Env){const token=await tokenResponse('https://kauth.kakao.com/oauth/token',new URLSearchParams({grant_type:'refresh_token',client_id:env.KAKAO_REST_API_KEY!,client_secret:env.KAKAO_CLIENT_SECRET!,refresh_token:refreshToken}));return {accessToken:token.access_token as string,...(typeof token.refresh_token==='string'?{refreshToken:token.refresh_token}:{}),expiresAt:Date.now()+Math.max(60,Math.min(Number(token.expires_in)||3600,86400))*1000,...(typeof token.scope==='string'?{scopes:token.scope.split(/[ ,]+/).filter(Boolean)}:{})};}
-export async function kakaoCalendarCall(token:string,eventId:string|null,payload:Record<string,unknown>){const response=await fetch(eventId?'https://kapi.kakao.com/v2/api/calendar/update/event/host':'https://kapi.kakao.com/v2/api/calendar/create/event',{method:'POST',headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({...(!eventId?{calendar_id:'primary'}:{event_id:eventId}),event:JSON.stringify(payload)}),signal:AbortSignal.timeout(15000)});if(!response.ok)throw new HttpError([400,401,403,422].includes(response.status)?response.status:502,response.status===401?'kakao_reconnect_required':response.status===403?'kakao_calendar_consent_required':'kakao_calendar_failed');const result=await response.json() as {event_id?:string};if(!result.event_id && !eventId)throw new HttpError(502,'kakao_calendar_failed');return result.event_id ?? eventId!;}
+function kakaoCalendarError(status: number) {
+ return new HttpError([400, 401, 403, 404, 422].includes(status) ? status : 502,
+  status === 401 ? 'kakao_reconnect_required' : status === 403 ? 'kakao_calendar_consent_required' : 'kakao_calendar_failed');
+}
+export async function kakaoCalendarExists(token: string, eventId: string) {
+ const url = new URL('https://kapi.kakao.com/v2/api/calendar/event');
+ url.searchParams.set('event_id', eventId);
+ const response = await fetch(url, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(15000) });
+ if (response.status === 404) return false;
+ if (!response.ok) throw kakaoCalendarError(response.status);
+ return true;
+}
+export async function kakaoCalendarCall(token:string,eventId:string|null,payload:Record<string,unknown>){const response=await fetch(eventId?'https://kapi.kakao.com/v2/api/calendar/update/event/host':'https://kapi.kakao.com/v2/api/calendar/create/event',{method:'POST',headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({...(!eventId?{calendar_id:'primary'}:{event_id:eventId}),event:JSON.stringify(payload)}),signal:AbortSignal.timeout(15000)});if(!response.ok)throw kakaoCalendarError(response.status);const result=await response.json() as {event_id?:string};if(!result.event_id && !eventId)throw new HttpError(502,'kakao_calendar_failed');return result.event_id ?? eventId!;}
 
 export async function kakaoCalendarDelete(token:string,eventId:string){const url=new URL('https://kapi.kakao.com/v2/api/calendar/delete/event');url.searchParams.set('event_id',eventId);const response=await fetch(url,{method:'DELETE',headers:{Authorization:`Bearer ${token}`},signal:AbortSignal.timeout(15000)});if(!response.ok&&response.status!==404)throw new HttpError([400,401,403,422].includes(response.status)?response.status:502,'kakao_calendar_failed');}

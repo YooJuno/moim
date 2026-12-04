@@ -237,13 +237,13 @@ test('Google Calendar invitation preview selects attendees and sends nothing in 
   await expect(dialog.getByRole('checkbox', { checked: true })).toHaveCount(4);
   await expect(dialog.getByRole('button', { name: 'Google 캘린더 연결', exact: true })).toBeDisabled();
   await expect(dialog.getByRole('button', { name: '추가하고 초대 보내기', exact: true })).toBeDisabled();
-  await dialog.getByRole('button', { name: '모두 선택', exact: true }).click();
-  await expect(dialog.getByRole('checkbox', { checked: true })).toHaveCount(7);
   await dialog.getByRole('button', { name: '선택 해제', exact: true }).click();
   await expect(dialog.getByRole('checkbox', { checked: true })).toHaveCount(0);
   await expect(dialog.getByRole('button', { name: '내 캘린더에 추가', exact: true })).toBeDisabled();
   await dialog.getByRole('checkbox', { name: '이준호 초대', exact: true }).check();
   await expect(dialog.locator('.google-calendar-recipients-head')).toContainText('1명');
+  await dialog.getByRole('button', { name: '참석 멤버 선택', exact: true }).click();
+  await expect(dialog.getByRole('checkbox', { checked: true })).toHaveCount(4);
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await dialog.evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
   await dialog.getByRole('button', { name: '닫기', exact: true }).last().click();
@@ -268,7 +268,7 @@ test('Google Calendar link owned by another leader cannot be changed and unsafe 
   await expect(dialog).toContainText('이준호 님의 Google 캘린더에 연결된 일정');
   await expect(dialog.getByRole('link', { name: 'Google 캘린더에서 일정 열기' })).toHaveCount(0);
   for (const checkbox of await dialog.getByRole('checkbox').all()) await expect(checkbox).toBeDisabled();
-  await expect(dialog.getByRole('button', { name: '변경하고 초대 보내기', exact: true })).toBeDisabled();
+  await expect(dialog.getByRole('button', { name: '변경사항 반영', exact: true })).toBeDisabled();
 });
 
 test.describe('mobile schedule', () => {

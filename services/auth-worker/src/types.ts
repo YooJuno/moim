@@ -27,6 +27,7 @@ export interface Dependencies {
  createUser:(uid:string,name:string)=>Promise<void>;
  customToken:(uid:string)=>Promise<string>;
  providerExchange:(provider:Provider,code:string,state:string,redirectUri:string)=>Promise<ProviderIdentity>;
+ calendarExists?:(token:string,eventId:string)=>Promise<boolean>;
  calendarDelete?:(token:string,eventId:string)=>Promise<void>;
  calendarCall?:(token:string,eventId:string|null,payload:Record<string,unknown>)=>Promise<string>;
  refreshKakao?:(refreshToken:string)=>Promise<{accessToken:string;refreshToken?:string;expiresAt:number;scopes?:string[]}>;

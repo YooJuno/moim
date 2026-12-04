@@ -93,5 +93,23 @@ it('requires explicit valid consent for enabling, and allows turning it off afte
  await member('a');await service.setAutomatic('a',true,'e1');expect((await store.get('calendarSyncRequests/e1_a'))?.data.requestedBy).toBe('a');await store.seed('members/a',{id:'a',status:'rejected'});await service.setAutomatic('a',false);expect((await store.get('authCalendarSettings/a'))?.data.enabled).toBe(false);
 });
 it('allows consent reconnection after a definite provider rejection without leaving a duplicate lock',async()=>{
- await member('a');await going('a');deps.calendarCall=vi.fn().mockRejectedValueOnce(new HttpError(401,'kakao_reconnect_required')).mockResolvedValue('external-a');expect((await run()).failed).toBe(1);expect(await store.get(await linkPath('a'))).toBeNull();await run();expect(deps.calendarCall).toHaveBeenCalledTimes(2);
+ await member('a');await going('a');deps.calendarCall=vi.fn().mockRejectedValueOnce(new HttpError(401,'kakao_reconnect_required')).mockResolvedValue('external-a');expect((await run()).failed).toBe(1);expect((await store.get(await linkPath('a')))?.data).toMatchObject({status:'failed',lastError:'kakao_reconnect_required'});await run();expect(deps.calendarCall).toHaveBeenCalledTimes(2);
+});
+
+it('backfills only upcoming accepted events when enabling auto-sync from account settings', async () => {
+ await member('leader', { role: 'leader', automatic: false }); await going('leader');
+ const future = new Date(now + 86400000).toISOString().slice(0, 10);
+ const past = new Date(now - 86400000).toISOString().slice(0, 10);
+ for (const [id, date, status] of [['next', future, 'going'], ['past', past, 'going'], ['declined', future, 'notGoing']]) {
+  await store.seed(`events/${id}`, { ...event, id, date });
+  await store.seed(`rsvps/${id}_leader`, { eventId: id, memberId: 'leader', status });
+ }
+ await service.setAutomatic('leader', true);
+ expect((await store.get('calendarSyncRequests/next_leader'))?.data).toMatchObject({ eventId: 'next', personal: true });
+ expect(await store.get('calendarSyncRequests/past_leader')).toBeNull();
+ expect(await store.get('calendarSyncRequests/declined_leader')).toBeNull();
+ await member('other');
+ await store.seed('rsvps/next_other', { eventId: 'next', memberId: 'other', status: 'going' });
+ await service.process('next_leader');
+ expect(vi.mocked(deps.calendarCall!).mock.calls.map(call => call[0])).toEqual(['leader']);
 });

@@ -13,6 +13,8 @@ async function mockAccounts(page:Page,options:{linked?:boolean;consented?:boolea
  export async function startSocialAuth(provider,intent,options){window.__connection={provider,intent,options};}
  export async function setKakaoCalendarAutomatic(enabled){providers.calendar.automatic=enabled;window.__settings=[...(window.__settings||[]),enabled];}
  export function kickKakaoCalendarSync(){}
+export async function getKakaoCalendarEventStatus(){return 'not_added';}
+export async function addToKakaoCalendar(){throw Error('Unexpected calendar mutation');}
  export async function exchangeSocialCallback(){}
  export async function linkGoogleAccount(){}
  `}));

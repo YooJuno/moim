@@ -16,3 +16,5 @@
 html[data-theme="dark"] .calendar-connection-state.changed { color: #e6b866; }
 html[data-theme="dark"] .calendar-connection-state.connected { color: #64ceaa; }
 @media (max-width: 360px) { .calendar-connection-action { gap: 7px; padding: 10px; } .calendar-connection-label { font-size: 12px; } .calendar-connection-state { max-width: 76px; } }
+.google-calendar-account { min-width: 0; }
+.google-calendar-account small { display: block; overflow-wrap: anywhere; color: var(--muted); }

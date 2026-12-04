@@ -16,7 +16,8 @@ for(const width of [390,1440]){
   expect(event.invitedMemberIds.sort()).toEqual(['demo-me','m-jun']);expect(event.responses).toEqual([]);
   await expect(dialog.getByText('초대 멤버', { exact: true })).toHaveCount(0);
   await dialog.getByRole('button',{name:'Google 캘린더',exact:true}).click();
-  await expect(dialog.getByRole('checkbox',{name:'이준호 초대',exact:true})).toBeChecked();
+  await expect(dialog.getByRole('checkbox',{name:'이준호 초대',exact:true})).not.toBeChecked();
+  await dialog.getByRole('checkbox',{name:'이준호 초대',exact:true}).check();
   await dialog.getByRole('button',{name:'닫기',exact:true}).last().click();
   await dialog.getByRole('button',{name:'닫기',exact:true}).last().click();
   await page.locator('.notifications > summary').click();

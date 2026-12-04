@@ -18,7 +18,7 @@ import { GoogleCalendarInvite } from '../components/GoogleCalendarInvite';
 import { KakaoCalendarButton } from '../components/KakaoCalendar';
 import { CalendarConnectionButton } from '../components/CalendarConnectionButton';
 import { MvpVoting } from '../components/MvpVoting';
-import { calendarSignature } from '../lib/google-calendar';
+import { googleCalendarIsCurrent, googleInviteRoster } from '../lib/google-calendar';
 import { MonthGrid, MonthNavigation } from './ScheduleGrid';
 import { useDraftClose } from '../components/useDraftClose';
 import { saveFile } from '../native/files';
@@ -215,7 +215,7 @@ function EventDetail({ event, onClose, onMvp, onEdit, onDelete }: {
     </div>
     {event.description && <p className="event-description">{event.description}</p>}
     <EventRsvp key={`${event.id}:${app.user?.id}`} eventId={event.id} status={own?.status}/>
-    <div className="event-calendar-connections">{app.isAdmin && <CalendarConnectionButton provider="google" state={event.calendarLink ? event.calendarLink.signature !== calendarSignature(event, event.calendarLink.attendeeIds) ? 'changed' : 'connected' : undefined} onClick={() => setCalendarOpen(true)}/>}<KakaoCalendarButton event={event}/></div>
+    <div className="event-calendar-connections">{app.isAdmin && <CalendarConnectionButton provider="google" state={event.calendarLink ? !googleCalendarIsCurrent(event, googleInviteRoster(app.members, app.rsvps, event.id, event.calendarLink.ownerId, app.members.find(member => member.id === event.calendarLink?.ownerId)?.email).attending) ? 'changed' : 'connected' : undefined} onClick={() => setCalendarOpen(true)}/>}<KakaoCalendarButton event={event}/></div>
     <section className="event-people" aria-label={t("참석 멤버")}>
       <div className="event-people-heading">
         <h3>{t("참석 멤버")}<span>{going.length}{t("명")}</span></h3>

@@ -26,18 +26,60 @@ export function eligibleForEvent(event:Data,rsvp:Data|undefined,poll:Data|undefi
 export function createCalendarSyncService(env:Env,deps:Dependencies,verify:(request:Request)=>Promise<FirebaseIdentity>){
  const store=deps.store;
  const many=async(paths:string[])=>store.getMany?store.getMany(paths):new Map(await Promise.all([...new Set(paths)].map(async path=>[path,await store.get(path)] as const)));
- async function queue(eventId:string,uid:string){
-  if(!validId(eventId)||!validId(uid))throw new HttpError(400,'invalid_calendar_request');
-  const id=`${eventId}_${uid}`,path=`calendarSyncRequests/${id}`;
-  for(let attempt=0;attempt<3;attempt++){const old=await store.get(path);try{await store.commit([put(path,{id,eventId,requestedBy:uid,status:'pending',requestedAt:new Date(deps.now()).toISOString()},old)]);return id;}catch(error){if(!(error instanceof ConflictError)||attempt===2)throw error;}}
-  throw new HttpError(409,'calendar_sync_in_progress');
+ async function queue(eventId: string, uid: string, personal = false) {
+  if (!validId(eventId) || !validId(uid)) throw new HttpError(400, 'invalid_calendar_request');
+  const id = `${eventId}_${uid}`, path = `calendarSyncRequests/${id}`;
+  for (let attempt = 0; attempt < 3; attempt++) {
+   const old = await store.get(path);
+   if (personal && old && old.data.personal !== true) return id;
+   const data = { id, eventId, requestedBy: uid, status: 'pending', requestedAt: new Date(deps.now()).toISOString(), ...(personal ? { personal: true } : {}) };
+   try {
+    await store.commit([put(path, data, old)]);
+    return id;
+   } catch (error) {
+    if (!(error instanceof ConflictError) || attempt === 2) throw error;
+   }
+  }
+  throw new HttpError(409, 'calendar_sync_in_progress');
  }
  async function setAutomatic(uid:string,enabled:boolean,eventId?:string){
   if(enabled&&!calendarAllowed(env,uid))throw new HttpError(403,'kakao_calendar_not_available');
   const member=await store.get(`members/${uid}`);if(enabled&&member?.data.status!=='active')throw new HttpError(403,'active_membership_required');
   if(enabled){const record=await store.get(`authProviderTokens/${uid}-kakao`);if(!record)throw new HttpError(409,'kakao_calendar_consent_required');const token=await decrypt<Token>(encryptedToken(record),env.TOKEN_ENCRYPTION_KEY!,`authProviderTokens/${uid}-kakao`);if(!token.scopes.includes('talk_calendar'))throw new HttpError(409,'kakao_calendar_consent_required');}
   const path=`authCalendarSettings/${uid}`,old=await store.get(path);await store.commit([...(enabled?[check(`members/${uid}`,member)]:[]),put(path,{enabled,updatedAt:new Date(deps.now()).toISOString()},old)]);
-  if(enabled&&eventId)await queue(eventId,uid);
+  if (enabled) await queueUpcoming(uid, eventId);
+ }
+ async function queueUpcoming(uid: string, eventId?: string) {
+  if (eventId) await queue(eventId, uid, true);
+  if (!store.query) return;
+  const responses = await store.query('rsvps', 'memberId', uid);
+  const ids = [...new Set(responses.filter(item => item.data.status === 'going' && validId(item.data.eventId))
+    .map(item => item.data.eventId as string))].filter(id => id !== eventId);
+  if (!ids.length) return;
+  const events = await many(ids.map(id => `events/${id}`));
+  const upcoming = ids.filter(id => {
+   const event = events.get(`events/${id}`)?.data;
+   return event && Date.parse(`${event.date}T${event.end}:00+09:00`) > deps.now();
+  });
+  for (let offset = 0; offset < upcoming.length; offset += 100) {
+   const ids = upcoming.slice(offset, offset + 100);
+   const paths = ids.map(id => `calendarSyncRequests/${id}_${uid}`);
+   const current = await many(paths);
+   const writes = paths.flatMap((path, index) => current.get(path) ? [] : [put(path, {
+    id: `${ids[index]}_${uid}`, eventId: ids[index], requestedBy: uid,
+    status: 'pending', requestedAt: new Date(deps.now()).toISOString(), personal: true,
+   }, null)]);
+   if (!writes.length) continue;
+   try {
+    await store.commit(writes);
+   } catch (error) {
+    if (!(error instanceof ConflictError)) throw error;
+    for (const write of writes) {
+     if (await store.get(write.path)) continue;
+     try { await store.commit([write]); } catch (retry) { if (!(retry instanceof ConflictError)) throw retry; }
+    }
+   }
+  }
  }
  async function process(id:string):Promise<SyncProgress>{
   if(env.KAKAO_CALENDAR_ENABLED!=='true'||!deps.calendarCall||!deps.refreshKakao||!env.TOKEN_ENCRYPTION_KEY||!store.query)return empty();
@@ -47,7 +89,7 @@ export function createCalendarSyncService(env:Env,deps:Dependencies,verify:(requ
   const jobPath=`authCalendarJobs/${id}`,oldJob=await store.get(jobPath);
   if(oldJob?.data.status==='processing'&&Number(oldJob.data.leaseUntil)>deps.now())return empty(true,true);
   const actor=await store.get(`members/${actorId}`);if(actor?.data.status!=='active'){await store.commit([{path:requestPath,remove:true,version:request.version}]);return empty();}
-  const admin=actor.data.role==='leader',event=await store.get(`events/${eventId}`);
+  const admin=actor.data.role==='leader' && request.data.personal !== true,event=await store.get(`events/${eventId}`);
   const [members,links]=await Promise.all([admin?store.query('members','status','active'):Promise.resolve([actor]),store.query('authCalendarLinks','eventId',eventId)]);
   let poll:Snapshot=null,votes:StoredDocument<Data>[]=[];
   if(event&&validId(event.data.pollId)){poll=await store.get(`polls/${event.data.pollId}`);votes=await store.query('votes','pollId',event.data.pollId);}
@@ -96,13 +138,16 @@ export function createCalendarSyncService(env:Env,deps:Dependencies,verify:(requ
    if(ready.length){
     const guards=new Map<string,Mutation>();for(const action of ready){for(const guard of action.guards)guards.set(guard.path,guard);guards.set(`authProviderTokens/${action.uid}-kakao`,check(`authProviderTokens/${action.uid}-kakao`,action.tokenRecord));}
     await store.commit([check(requestPath,request),check(`members/${actorId}`,actor),...guards.values(),...ready.map(action=>put(action.path,{...action.old?.data,uid:action.uid,eventId,status:'processing',operation,updatedAt:now},action.old))]);
-    const outcomes=new Map<string,{id?:string;rejected?:boolean}>();
-    await Promise.all(ready.map(async action=>{try{if(action.remove){if(!deps.calendarDelete)throw new HttpError(503,'kakao_calendar_not_configured');await deps.calendarDelete(action.token.accessToken,String(action.old!.data.kakaoEventId));outcomes.set(action.uid,{});}else{const id=await deps.calendarCall!(action.token.accessToken,typeof action.old?.data.kakaoEventId==='string'?action.old.data.kakaoEventId:null,calendarPayload(event!.data));outcomes.set(action.uid,{id});}}catch(error){outcomes.set(action.uid,{rejected:error instanceof HttpError&&[400,401,403,404,422].includes(error.status)});}}));
+    const outcomes=new Map<string,{id?:string;error?:string;rejected?:boolean}>();
+    await Promise.all(ready.map(async action=>{try{if(action.remove){if(!deps.calendarDelete)throw new HttpError(503,'kakao_calendar_not_configured');await deps.calendarDelete(action.token.accessToken,String(action.old!.data.kakaoEventId));outcomes.set(action.uid,{});}else{const id=await deps.calendarCall!(action.token.accessToken,typeof action.old?.data.kakaoEventId==='string'?action.old.data.kakaoEventId:null,calendarPayload(event!.data));outcomes.set(action.uid,{id});}}catch(error){outcomes.set(action.uid,{rejected:error instanceof HttpError&&[400,401,403,404,422].includes(error.status),error:error instanceof HttpError ? error.code : 'kakao_calendar_failed'});}}));
     const claimed=await many(ready.map(action=>action.path));const finish:Mutation[]=[];
     for(const action of ready){
      const current=claimed.get(action.path)??null;if(current?.data.operation!==operation){waiting=true;continue;}
      const result=outcomes.get(action.uid)!;
-     if('rejected' in result){if(!result.rejected&&action.old?.data.kakaoEventId){waiting=true;continue;}completed.add(action.uid);counts.failed++;if(result.rejected)finish.push(action.old?put(action.path,action.old.data,current):{path:action.path,remove:true,version:current.version});continue;}
+     if('rejected' in result){if(!result.rejected&&action.old?.data.kakaoEventId){waiting=true;continue;}completed.add(action.uid);counts.failed++;if(result.rejected)finish.push(put(action.path, {
+         ...action.old?.data, uid: action.uid, eventId, status: action.old?.data.status === 'synced' ? 'synced' : 'failed',
+         lastError: result.error ?? 'kakao_calendar_failed', updatedAt: now,
+        }, current));continue;}
      completed.add(action.uid);counts.synced++;finish.push(put(action.path,{uid:action.uid,eventId,status:action.remove?'deleted':'synced',signature:action.signature,updatedAt:now,...(result.id?{kakaoEventId:result.id}:{})},current));
     }
     if(finish.length)await store.commit(finish);

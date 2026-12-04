@@ -125,8 +125,36 @@ it('does not run concurrent calendar updates even when an external event ID is k
  const value=await code('link');await app.fetch(post('/oauth/exchange',{code:value,verifier},'valid'));await store.seed('events/e1',{title:'처음',date:'2026-11-01',start:'14:00',end:'16:00',location:'서울'});await store.seed('rsvps/e1_google-user',{status:'going'});await app.fetch(post('/calendar/kakao/events/e1/add',{},'valid'));await store.seed('events/e1',{title:'수정',date:'2026-11-01',start:'14:00',end:'16:00',location:'서울'});
  let finish:(value:string)=>void=()=>{};deps.calendarCall=vi.fn(()=>new Promise<string>(resolve=>{finish=resolve;}));const pending=app.fetch(post('/calendar/kakao/events/e1/add',{},'valid'));for(let i=0;i<30&&!([...store.values].some(([key,value])=>key.startsWith('authCalendarLinks/')&&value.data.status==='processing'));i++)await new Promise(resolve=>setTimeout(resolve,0));const second=await app.fetch(post('/calendar/kakao/events/e1/add',{},'valid'));expect(second.status).toBe(409);expect(await second.json()).toEqual({error:'calendar_sync_in_progress'});finish('external-1');expect((await pending).status).toBe(200);
 });
-it('releases a definite unauthenticated calendar failure so reconnect and retry can work',async()=>{
- const value=await code('link');await app.fetch(post('/oauth/exchange',{code:value,verifier},'valid'));await store.seed('events/e1',{title:'처음',date:'2026-11-01',start:'14:00',end:'16:00',location:'서울'});await store.seed('rsvps/e1_google-user',{status:'going'});deps.calendarCall=vi.fn().mockRejectedValueOnce(new HttpError(401,'kakao_reconnect_required')).mockResolvedValue('external-1');expect((await app.fetch(post('/calendar/kakao/events/e1/add',{},'valid'))).status).toBe(401);expect((await app.fetch(post('/calendar/kakao/events/e1/add',{},'valid'))).status).toBe(200);
+it('refreshes a rejected access token once and does not duplicate a verified Talk Calendar entry', async () => {
+ const value = await code('link');
+ await app.fetch(post('/oauth/exchange', { code: value, verifier }, 'valid'));
+ await store.seed('events/e1', { title:'모임', date:'2026-12-13', start:'13:00', end:'15:00', location:'서울' });
+ await store.seed('rsvps/e1_google-user', { status:'going' });
+ const status = (token = 'valid') => app.fetch(req('/calendar/kakao/events/e1/status', { headers: { Authorization: `Bearer ${token}` } }));
+ expect(await (await status()).json()).toEqual({ state:'not_added' });
+ expect((await status('other')).status).toBe(403);
+ deps.calendarCall = vi.fn().mockRejectedValueOnce(new HttpError(401, 'kakao_reconnect_required')).mockResolvedValue('external-1');
+ expect((await app.fetch(post('/calendar/kakao/events/e1/add', {}, 'valid'))).status).toBe(200);
+ expect(deps.refreshKakao).toHaveBeenCalledTimes(1);
+ expect(deps.calendarCall).toHaveBeenLastCalledWith('new-access', null, expect.any(Object));
+ expect(await (await status()).json()).toEqual({ state:'synced' });
+
+ deps.calendarExists = vi.fn().mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+ const repeated = await app.fetch(post('/calendar/kakao/events/e1/add', {}, 'valid'));
+ expect(await repeated.json()).toMatchObject({ alreadySynced: true });
+ expect(deps.calendarCall).toHaveBeenCalledTimes(2);
+ expect((await app.fetch(post('/calendar/kakao/events/e1/add', {}, 'valid'))).status).toBe(200);
+ expect(deps.calendarCall).toHaveBeenCalledTimes(3);
+ expect(deps.calendarCall).toHaveBeenLastCalledWith('new-access', null, expect.any(Object));
+});
+it('ordinary Kakao sign-in preserves the existing calendar grant', async () => {
+ const link = await code('link');
+ await app.fetch(post('/oauth/exchange', { code: link, verifier }, 'valid'));
+ identity = { ...identity, scopes: [], accessToken: 'new-login-without-calendar' };
+ const signin = await code();
+ expect((await app.fetch(post('/oauth/exchange', { code: signin, verifier }))).status).toBe(200);
+ const response = await app.fetch(req('/account/providers', { headers: { Authorization:'Bearer valid' } }));
+ expect(await response.json()).toMatchObject({ calendar:{ kakao:true } });
 });
 
 it('uses the Naver OAuth callback and returns a separate Firebase principal',async()=>{const challenge=await sha256(verifier);const start=await app.fetch(req(`/oauth/naver/start?challenge=${challenge}&returnOrigin=${encodeURIComponent(origin)}`));const location=new URL(start.headers.get('Location')!);expect(location.origin).toBe('https://nid.naver.com');const callback=await app.fetch(req(`/oauth/naver/callback?state=${location.searchParams.get('state')}&code=naver-code`));const value=new URL(callback.headers.get('Location')!).searchParams.get('code');const result=await app.fetch(post('/oauth/exchange',{code:value,verifier}));const payload=await result.json() as any;expect(payload.provider).toBe('naver');expect(payload.uid).toMatch(/^oauth_naver_/);expect((await store.get(`members/${payload.uid}`))!.data.status).toBe('pending');});

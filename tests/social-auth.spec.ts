@@ -14,6 +14,7 @@ function callbackMock(fail=false){return `
  export async function getAccountProviders(){return {google:true,kakao:false,naver:false,calendar:{kakao:false}};}
  export async function startSocialAuth(){throw new Error('not used');}
  export function kickKakaoCalendarSync(){}
+export async function getKakaoCalendarEventStatus(){return 'not_added';}
 export async function linkGoogleAccount(){throw new Error('not used');}
  export async function setKakaoCalendarAutomatic(){throw new Error('not used');}
  export async function addToKakaoCalendar(){throw new Error('not used');}
