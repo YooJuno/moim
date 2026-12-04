@@ -77,7 +77,7 @@ export function KakaoCalendarButton({ event }: { event: MoimEvent }) {
         stateLabel={label ? t(label) : undefined} onClick={() => { setOpen(true); setRevision(value => value + 1); }}/>
       {open && <KakaoCalendarDialog event={event} account={access.calendar} state={state} problem={problem}
         onClose={() => setOpen(false)} onRefresh={() => setRevision(value => value + 1)}
-        onSaved={() => setEventStatus('synced')}/>}
+        onSaved={() => { setEventStatus('synced'); setProblem(''); }}/>}
     </>;
 }
 
@@ -131,9 +131,9 @@ function KakaoCalendarDialog({ event, account, state, problem, onClose, onRefres
     }
     return <Modal title={t('카카오 캘린더 연결')} busy={busy !== null} onClose={onClose} footer={<>
       {reconnect ? <Button icon={CalendarPlus} loading={busy === 'automatic'} onClick={() => void linkOrToggle()}>{t(state === 'reconnect' ? '다시 연결' : '자동 반영 연결')}</Button>
-        : statusOnly || (state === null && !!problem) ? <Button icon={RefreshCw} onClick={onRefresh}>{t('다시 확인')}</Button>
-        : <Button icon={CalendarPlus} disabled={state === null || state === 'invalid_time' || state === 'not_attending' || busy !== null} loading={busy === 'manual'} onClick={() => void add()}>
-            {t(state === 'not_added' ? '내 톡캘린더에 추가' : '톡캘린더 확인·다시 반영')}
+        : statusOnly ? <Button icon={RefreshCw} onClick={onRefresh}>{t('다시 확인')}</Button>
+        : <Button icon={CalendarPlus} disabled={(state === null && !problem) || state === 'invalid_time' || state === 'not_attending' || busy !== null} loading={busy === 'manual'} onClick={() => void add()}>
+            {t(!state || state === 'not_added' ? '내 톡캘린더에 추가' : '톡캘린더 확인·다시 반영')}
           </Button>}
     </>}>
       <div className="stack">

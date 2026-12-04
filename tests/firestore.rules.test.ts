@@ -52,6 +52,21 @@ describe.skipIf(!enabled)('Firebase access boundaries',()=>{
   });
   afterAll(async()=>{await environment?.cleanup();});
 
+  it('allows a member with no email to register only their verified sign-in email', async () => {
+    await environment.withSecurityRulesDisabled(async context => {
+      await updateDoc(doc(context.firestore(), 'members', 'member'), { email: '' });
+    });
+    const address = 'google@example.com';
+    const unverified = environment.authenticatedContext('member', { email: address, email_verified: false }).firestore();
+    const verified = environment.authenticatedContext('member', { email: address, email_verified: true }).firestore();
+    await assertFails(updateDoc(doc(unverified, 'members', 'member'), { email: address }));
+    await assertFails(updateDoc(doc(verified, 'members', 'member'), { email: 'someone-else@example.com' }));
+    await assertFails(updateDoc(doc(verified, 'members', 'member'), { email: address, role: 'leader' }));
+    await assertSucceeds(updateDoc(doc(verified, 'members', 'member'), { email: address }));
+    const other = environment.authenticatedContext('member', { email: 'other@example.com', email_verified: true }).firestore();
+    await assertFails(updateDoc(doc(other, 'members', 'member'), { email: 'other@example.com' }));
+  });
+
   it('blocks anonymous and rejected users from member content',async()=>{
     for(const db of [environment.unauthenticatedContext().firestore(),client('rejected')]) {
       await assertFails(getDoc(doc(db,'settings','club')));

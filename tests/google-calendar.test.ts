@@ -27,9 +27,10 @@ it('prioritizes confirmed attendees and filters duplicate, declined and organize
     member('same-owner-email', 'OWNER@example.com'), member('manual', 'manual@example.com'),
     { ...member('removed', 'removed@example.com'), removedAt: '2026-10-24' },
     member('without-email', ''),
-  ], [reply('confirmed', 'going'), reply('declined', 'notGoing'), reply('removed', 'going')], event.id, 'owner', 'owner@example.com');
+  ], [reply('confirmed', 'going'), reply('declined', 'notGoing'), reply('removed', 'going'), reply('without-email', 'going')], event.id, 'owner', 'owner@example.com');
   expect(roster.eligible.map(item => item.id)).toEqual(['confirmed', 'manual']);
   expect(roster.attending.map(item => item.id)).toEqual(['confirmed']);
+  expect(roster.missingEmailCount).toBe(1);
 });
 
 it('checks a current organizer event without resending Google invitation emails', async () => {

@@ -8,6 +8,8 @@ export const getLocale=()=>localeFor(currentLanguage);
 const english:Record<string,string>={
   '멤버 초대':'Invite members','초대할 멤버':'Members to invite','일정 초대':'Event invitations','초대된 일정이 없어요.':'No event invitations.','초대 멤버':'Invited members','초대할 멤버를 다시 확인해 주세요.':'Check the members you want to invite.',
   '투표 메뉴': 'Poll actions',
+  '이메일이 등록되지 않은 참석자 {0}명': '{0} attendees without an email address',
+  '반영 상태를 확인할 수 없어요. 아래 버튼으로 이 일정을 추가할 수 있어요.': 'Sync status is unavailable. You can add this event using the button below.',
   '참석 멤버 선택': 'Select attendees',
   '변경사항 반영': 'Sync changes',
   '캘린더 확인·다시 반영': 'Check or sync calendar',

@@ -46,8 +46,10 @@ export interface CalendarAttendee {id:string;email:string;name:string}
 const normalizeEmail = (value: string) => value.trim().toLowerCase();
 export function googleInviteRoster(members: Member[], rsvps: Rsvp[], eventId: string, ownerId?: string, ownerEmail?: string) {
   const replies = new Map(rsvps.filter(rsvp => rsvp.eventId === eventId).map(rsvp => [rsvp.memberId, rsvp.status]));
-  const candidates = members.filter(member => member.status === 'active' && !member.removedAt && member.id !== ownerId
-    && replies.get(member.id) !== 'notGoing' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizeEmail(member.email)));
+  const active = members.filter(member => member.status === 'active' && !member.removedAt && member.id !== ownerId);
+  const usableEmail = (member: Member) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizeEmail(member.email));
+  const candidates = active.filter(member => replies.get(member.id) !== 'notGoing' && usableEmail(member));
+  const missingEmailCount = active.filter(member => replies.get(member.id) === 'going' && !usableEmail(member)).length;
   candidates.sort((a, b) => Number(replies.get(b.id) === 'going') - Number(replies.get(a.id) === 'going') || a.name.localeCompare(b.name));
   const seen = new Set(ownerEmail ? [normalizeEmail(ownerEmail)] : []);
   const eligible = candidates.filter(member => {
@@ -56,7 +58,7 @@ export function googleInviteRoster(members: Member[], rsvps: Rsvp[], eventId: st
     seen.add(email);
     return true;
   });
-  return { eligible, attending: eligible.filter(member => replies.get(member.id) === 'going'), replies };
+  return { eligible, attending: eligible.filter(member => replies.get(member.id) === 'going'), replies, missingEmailCount };
 }
 export function googleCalendarIsCurrent(event: MoimEvent, attendees: CalendarAttendee[]) {
   return event.calendarLink?.signature === calendarSignature(event, attendees.map(member => member.id));

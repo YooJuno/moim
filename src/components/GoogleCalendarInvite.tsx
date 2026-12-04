@@ -26,7 +26,7 @@ export function GoogleCalendarInvite({ event, onClose }: {
     const toast = useToast();
     const [connected, setConnected] = useState(() => hasGoogleCalendarAccess());
     const accountEmail = connected ? getGoogleCalendarAccount() : undefined;
-    const { eligible, attending, replies } = googleInviteRoster(app.members, app.rsvps, event.id, app.user?.id, accountEmail ?? app.user?.email);
+    const { eligible, attending, replies, missingEmailCount } = googleInviteRoster(app.members, app.rsvps, event.id, app.user?.id, accountEmail ?? app.user?.email);
     const [selection, setSelection] = useState<string[] | null>(null);
     const selected = selection ?? attending.map(member => member.id);
     const [busy, setBusy] = useState<'connect' | 'sync' | null>(null);
@@ -101,6 +101,7 @@ export function GoogleCalendarInvite({ event, onClose }: {
             const status = replies.get(member.id);
             return <label className="google-calendar-member" key={member.id}><input type="checkbox" aria-label={t("{0} 초대", { "0": member.name })} checked={selected.includes(member.id)} disabled={foreignOwner || busy !== null || !!pendingLink} onChange={() => setSelection(selected.includes(member.id) ? selected.filter(id => id !== member.id) : [...selected, member.id])}/><Avatar member={member} size={33}/><span className="google-calendar-member-info"><strong>{member.name}</strong><span>{member.email}</span></span>{status === 'going' ? <Badge tone="green">{t("참여 예정")}</Badge> : <Badge tone="gray">{t("미응답")}</Badge>}</label>;
         }) : <p className="google-calendar-empty">{t("초대할 멤버가 없어요.")}</p>}</div>
+    {missingEmailCount > 0 && <p className="google-calendar-notice">{t("이메일이 등록되지 않은 참석자 {0}명", { "0": missingEmailCount })}</p>}
     <p className="google-calendar-notice">{t("내 Google 기본 캘린더에 저장하고, 선택한 멤버에게 이메일로 초대해요.")}</p>
   </Modal>;
 }

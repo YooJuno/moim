@@ -16,7 +16,7 @@ export async function getAccountProviders(){return {google:true,kakao:true,naver
 export async function startSocialAuth(provider,intent,options){window.__calendarConnection={provider,intent,options};}
 export async function setKakaoCalendarAutomatic(enabled,eventId){automaticEnabled=enabled;window.__calendarWrites=(window.__calendarWrites||0)+1;window.__calendarSetting={enabled,eventId};}
 export async function exchangeSocialCallback(){return {uid:'demo-me',provider:'kakao',intent:'link'${callback?",calendarEventId:'event-coffee'":''}};}
-export async function getKakaoCalendarEventStatus(){return eventStatus;}
+export async function getKakaoCalendarEventStatus(){if(eventStatus==='unavailable')throw new Error('반영 상태를 확인할 수 없어요.');return eventStatus;}
 export async function addToKakaoCalendar(eventId){window.__calendarAdded=eventId;eventStatus='synced';return {added:true,alreadySynced:false,eventId,kakaoEventId:'verified-test-id'};}
 export function kickKakaoCalendarSync(){}
 export async function linkGoogleAccount(){}
@@ -96,4 +96,14 @@ test('an enabled account still shows an unsynced event and can add only that eve
  await dialog.getByRole('button', { name:'내 톡캘린더에 추가', exact:true }).click();
  await expect(dialog.getByText('내 톡캘린더에 반영됨', { exact:true })).toBeVisible();
  expect(await page.evaluate(() => (window as any).__calendarAdded)).toBe('event-coffee');
+});
+
+test('direct add stays available if the Talk Calendar status service is unavailable', async ({ page }) => {
+ await calendarMock(page, { consented:true, automatic:true, state:'unavailable' });
+ await attend(page);
+ await page.getByRole('button', { name:'카카오 캘린더', exact:true }).click();
+ const dialog = page.getByRole('dialog', { name:'카카오 캘린더 연결', exact:true });
+ await expect(dialog.getByRole('alert')).toContainText('반영 상태를 확인할 수 없어요.');
+ await dialog.getByRole('button', { name:'내 톡캘린더에 추가', exact:true }).click();
+ await expect(dialog.getByText('내 톡캘린더에 반영됨', { exact:true })).toBeVisible();
 });

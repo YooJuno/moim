@@ -102,6 +102,22 @@ describe('interrupted member bootstrap', () => {
     expect(records.get(`profiles/${actor.uid}`)).toEqual({id:actor.uid,phone:'010-1234-5678',area:''});
   });
 
+  it('fills a missing contact email from a verified linked Google identity only once', async () => {
+    const { auth } = session();
+    const address = actor.email!;
+    const googleActor = { ...actor, emailVerified: true, providerData: [{ providerId: 'google.com', email: address }] } as User;
+    records.set(`members/${actor.uid}`, { ...member, email: '' });
+    records.set(`profiles/${actor.uid}`, { id: actor.uid, phone: '', area: '' });
+    await ensureMemberProfile(auth, database, { ...googleActor, emailVerified: false });
+    expect(writes).not.toHaveBeenCalled();
+    await ensureMemberProfile(auth, database, googleActor);
+    expect(writes).toHaveBeenCalledOnce();
+    expect(writes).toHaveBeenCalledWith(`members/${actor.uid}`, { email: address });
+    writes.mockClear();
+    await ensureMemberProfile(auth, database, { ...googleActor, email: 'new@example.com', providerData: [{ ...googleActor.providerData[0], email: 'new@example.com' }] });
+    expect(writes).not.toHaveBeenCalled();
+  });
+
   it('fills only a missing phone on a later Google sign-in and keeps the saved name and profile', async () => {
     const { auth } = session();
     records.set(`members/${actor.uid}`, member);

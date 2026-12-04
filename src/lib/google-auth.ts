@@ -12,6 +12,13 @@ import { AUTH_RECOVERY_TIMEOUT_MS, authError } from './google-signin';
 
 export { AUTH_RECOVERY_TIMEOUT_MS, signInWithGoogle } from './google-signin';
 
+function verifiedGoogleEmail(actor: User) {
+  const email = actor.email;
+  if (!actor.emailVerified || !email || !actor.providerData.some(provider =>
+    provider.providerId === 'google.com' && provider.email === email)) return undefined;
+  return email;
+}
+
 /** Repair an interrupted first sign-in without replacing saved roles or personal data. */
 export async function ensureMemberProfile(auth: Auth, database: Firestore, actor: User): Promise<void> {
   const assertSession = () => {
@@ -35,8 +42,11 @@ export async function ensureMemberProfile(auth: Auth, database: Firestore, actor
         role: 'member', status: 'pending', canCreatePoll: false, joinedAt: new Date().toISOString(),
       };
       transaction.set(memberRef, next);
-    } else if (!member.data().removedAt && needsMemberName(member.data().name) && !needsMemberName(name)) {
-      transaction.update(memberRef, { name });
+    } else {
+      const current = member.data();
+      const email = current.email === '' && ['active', 'pending'].includes(current.status) ? verifiedGoogleEmail(actor) : undefined;
+      const updateName = needsMemberName(current.name) && !needsMemberName(name);
+      if (email || updateName) transaction.update(memberRef, { ...(email ? { email } : {}), ...(updateName ? { name } : {}) });
     }
     if (!profile.exists()) transaction.set(profileRef, { id: actor.uid, phone: '', area: '', ...prefill });
     else {

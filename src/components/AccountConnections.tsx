@@ -2,7 +2,8 @@ import { useI18n } from "../lib/preferences";
 import { useCallback, useEffect, useState } from 'react';
 import { Link2 } from 'lucide-react';
 import { useApp } from '../lib/store';
-import { auth } from '../lib/firebase-auth';
+import { auth, db } from '../lib/firebase';
+import { ensureMemberProfile } from '../lib/google-auth';
 import { KakaoMark } from './KakaoMark';
 import { getAccountProviders, setKakaoCalendarAutomatic, linkGoogleAccount, startSocialAuth, useAuthProviderConfig } from '../lib/social-auth';
 import type { AccountProviders, SocialProvider } from '../lib/social-auth';
@@ -34,6 +35,11 @@ export function AccountConnections() {
         if (provider === 'google') {
             await linkGoogleAccount(app.user.id);
             setGoogle(true);
+            const actor = auth?.currentUser;
+            if (!app.user.email && db && auth && actor?.uid === app.user.id) {
+                await actor.getIdToken(true);
+                await ensureMemberProfile(auth, db, actor);
+            }
             toast('Google 계정을 연결했어요.');
             refresh();
         }
