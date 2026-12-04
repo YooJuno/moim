@@ -35,8 +35,9 @@ test('a board draft and its file survive cancellation, while leaving discards on
 });
 
 test('ledger searches notes and formatted amounts, exports the filtered rows and keeps totals intact',async({page})=>{
-  await page.setViewportSize({width:390,height:900});await page.goto('/profile');await page.getByRole('button',{name:'저장하기',exact:true}).click();await page.goto('/ledger');await page.getByRole('button',{name:'전체 보기',exact:true}).first().click();
+  await page.setViewportSize({width:390,height:900});await page.goto('/profile');await page.getByRole('button',{name:'저장하기',exact:true}).click();await page.goto('/ledger');
   await page.evaluate(()=>{const d=JSON.parse(localStorage.getItem('moim-demo-v1')!);const now=new Date().toISOString();d.ledger.push({id:'search-ledger',type:'expense',category:'대관',amount:20000,date:'2026-11-07',description:'검색 전용 체육관',memo:'구리 코트 예약',creatorId:'demo-me',createdAt:now});localStorage.setItem('moim-demo-v1',JSON.stringify(d));});await page.reload();
+  await page.getByRole('button',{name:'전체 보기',exact:true}).click();
   const balance=await page.locator('.ledger-balance>strong').innerText();const search=page.getByRole('searchbox',{name:'회계 검색',exact:true});await search.fill('구리 20,000원');await expect(page.locator('.ledger-row')).toHaveCount(1);await expect(page.locator('.ledger-row')).toContainText('검색 전용 체육관');await expect(page.locator('.ledger-balance>strong')).toHaveText(balance);await expect(page.locator('.ledger-list-head')).not.toContainText('멤버');
   const downloadPromise=page.waitForEvent('download');await page.getByRole('button',{name:'내보내기',exact:true}).click();const download=await downloadPromise;const stream=await download.createReadStream();let csv='';for await(const chunk of stream!)csv+=chunk.toString();expect(csv).toContain('검색 전용 체육관');expect(csv.split('\r\n')).toHaveLength(2);
   const description=(await page.locator('.ledger-entry-description').boundingBox())!,amount=(await page.locator('.ledger-amount').boundingBox())!;
