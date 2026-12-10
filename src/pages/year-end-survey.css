@@ -25,6 +25,9 @@
 .survey-feedback { display: flex; align-items: center; gap: 7px; padding: 18px 0; color: var(--text-6b7684); font-size: 14px; }
 .survey-success { color: var(--text); }
 .survey-success > svg { color: var(--blue-text); }
+.survey-receipt { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; column-gap: 10px; }
+.survey-receipt .button { min-height: 44px; }
+.survey-receipt small { width: 100%; padding-bottom: 15px; color: var(--text-6b7684); font-size: 12px; }
 .survey-picker.modal { width: 400px; max-height: min(74dvh, 620px); }
 .survey-picker-list { display: grid; }
 .survey-picker-list > button { display: flex; align-items: center; justify-content: space-between; min-height: 46px; padding: 0 12px; border: 0; border-bottom: 1px solid var(--line); color: var(--text); background: transparent; font: inherit; text-align: start; cursor: pointer; }

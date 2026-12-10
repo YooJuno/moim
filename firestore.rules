@@ -299,8 +299,23 @@ service cloud.firestore {
     match /yearEndSurveys/{surveyId} {
       function surveyPath() { return /databases/$(database)/documents/yearEndSurveys/$(surveyId); }
       function resultPath(part) { return /databases/$(database)/documents/yearEndSurveys/$(surveyId)/results/$(part); }
+      function editProofPath(part) { return /databases/$(database)/documents/yearEndSurveys/$(surveyId)/editProofs/$(part); }
       function participationPath(uid) { return /databases/$(database)/documents/yearEndSurveys/$(surveyId)/participation/$(uid); }
       function knownSurvey() { return surveyId == 'year-end-2026'; }
+      function validPartId(part) { return part in ['first', 'second', 'third']; }
+      function validSaveId(id) { return id is string && id.matches('^[0-9a-f-]{36}$'); }
+      function revisionReceipt(data) {
+        return validSaveId(data.saveId) && data == {'submitted': true, 'saveId': data.saveId};
+      }
+      function receiptAdvanced(path) {
+        let before = get(path).data;
+        let after = getAfter(path).data;
+        return revisionReceipt(before) && revisionReceipt(after) && before.saveId != after.saveId;
+      }
+      function countsChanged(part) {
+        let path = resultPath(part);
+        return get(path).data.counts != getAfter(path).data.counts;
+      }
       function validQuestion(question) {
         return question is map && question.keys().hasOnly(['title', 'prompt'])
           && question.title is string && question.title.size() > 0 && question.title.size() <= 40
@@ -357,8 +372,24 @@ service cloud.firestore {
         allow get: if knownSurvey() && (admin() || (active() && uid == request.auth.uid));
         allow list: if knownSurvey() && admin();
         allow create: if knownSurvey() && signedIn() && uid == request.auth.uid
-          && eligible(getAfter(surveyPath()).data) && request.resource.data == {'submitted': true}
+          && eligible(getAfter(surveyPath()).data)
+          && (request.resource.data == {'submitted': true} || revisionReceipt(request.resource.data))
           && increased('first') && increased('second') && increased('third');
+        allow update: if knownSurvey() && signedIn() && uid == request.auth.uid
+          && eligible(getAfter(surveyPath()).data) && revisionReceipt(resource.data)
+          && revisionReceipt(request.resource.data) && request.resource.data.saveId != resource.data.saveId
+          && (countsChanged('first') || countsChanged('second') || countsChanged('third'));
+      }
+
+      match /editProofs/{part} {
+        // A proof names only the anonymous markers being moved. No client can read it.
+        allow create, update: if knownSurvey() && validPartId(part) && signedIn()
+          && eligible(getAfter(surveyPath()).data) && receiptAdvanced(participationPath(request.auth.uid))
+          && request.resource.data.keys().hasOnly(['at', 'moves']) && request.resource.data.at == request.time
+          && request.resource.data.moves is map && request.resource.data.moves.size() in [1, 2, 3, 4]
+          && countsChanged(part);
+        allow delete: if knownSurvey() && validPartId(part) && admin()
+          && get(surveyPath()).data.status == 'open' && getAfter(surveyPath()).data.status == 'closed';
       }
 
       match /results/{resultId} {
@@ -398,14 +429,42 @@ service cloud.firestore {
             && request.resource.data.total == resource.data.total + 1
             && validPart(survey);
         }
-        allow get: if knownSurvey() && resultId in ['first', 'second', 'third'] && admin()
+        function movedVote(before, after, move, candidates) {
+          let from = before[move.from].tokens;
+          let to = before.get(move.to, {'tokens': []}).tokens;
+          let token = move.token;
+          return move.keys().hasOnly(['from', 'to', 'token'])
+            && move.from in candidates && move.to in candidates && move.from != move.to
+            && validSaveId(token) && token in from && !(token in to)
+            && after.diff(before).affectedKeys() == [move.from, move.to].toSet()
+            && after[move.from] == {'id': move.from, 'tokens': from.removeAll([token])}
+            && after[move.to] == {'id': move.to, 'tokens': to.concat([token])};
+        }
+        function validMoves(before, after, moves, candidates, keys) {
+          return moves.keys().hasOnly(keys) && after.diff(before).affectedKeys() == moves.keys().toSet()
+            && (!(keys[0] in moves) || movedVote(before[keys[0]], after[keys[0]], moves[keys[0]], candidates))
+            && (!(keys[1] in moves) || movedVote(before[keys[1]], after[keys[1]], moves[keys[1]], candidates))
+            && (!(keys[2] in moves) || movedVote(before[keys[2]], after[keys[2]], moves[keys[2]], candidates))
+            && (!(keys[3] in moves) || movedVote(before[keys[3]], after[keys[3]], moves[keys[3]], candidates));
+        }
+        function validEdit(survey, receipt) {
+          let proof = getAfter(editProofPath(resultId)).data;
+          let keys = resultId == 'first' ? ['q1', 'q2', 'q3', 'q4']
+            : resultId == 'second' ? ['q5', 'q6', 'q7', 'q8'] : ['q9', 'q10', 'q11', 'q12'];
+          return eligible(survey) && receiptAdvanced(receipt) && proof.at == request.time
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['counts'])
+            && validMoves(resource.data.counts, request.resource.data.counts, proof.moves, survey.candidates, keys);
+        }
+        allow get: if knownSurvey() && validPartId(resultId) && admin()
           && get(surveyPath()).data.status == 'closed' && resource.data.total >= 3;
-        allow create: if knownSurvey() && resultId in ['first', 'second', 'third'] && admin()
+        allow create: if knownSurvey() && validPartId(resultId) && admin()
           && (!exists(surveyPath()) || get(surveyPath()).data.status == 'draft')
           && getAfter(surveyPath()).data.status == 'open'
           && request.resource.data == {'revision': getAfter(surveyPath()).data.revision, 'total': 0, 'counts': {}};
-        allow update: if knownSurvey() && resultId in ['first', 'second', 'third'] && signedIn()
-          && validSubmit(getAfter(surveyPath()).data, participationPath(request.auth.uid));
+        allow update: if knownSurvey() && validPartId(resultId) && signedIn()
+          && (request.resource.data.total == resource.data.total
+            ? validEdit(getAfter(surveyPath()).data, participationPath(request.auth.uid))
+            : validSubmit(getAfter(surveyPath()).data, participationPath(request.auth.uid)));
       }
     }
 

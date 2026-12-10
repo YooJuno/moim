@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 
 const surveyPath = '/board?survey=year-end-2026';
 
-test('Board notice opens an editable survey, locked after a single anonymous submission', async ({ page }) => {
+test('Board notice locks question editing after a vote and allows changing the response up to close', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.clock.setFixedTime(new Date('2026-12-10T12:00:00+09:00'));
   await page.goto('/polls');
@@ -49,6 +49,19 @@ test('Board notice opens an editable survey, locked after a single anonymous sub
   await expect(page.getByRole('region', { name: '설문 결과' })).toHaveCount(0);
   await page.reload();
   await expect(page.getByText('응답을 제출했어요.', { exact: true })).toBeVisible();
+  const editResponse = page.getByRole('button', { name: '응답 수정', exact: true });
+  await editResponse.click();
+  await expect(choices.first()).toContainText('이준호');
+  await expect(page.getByRole('button', { name: '변경 저장' })).toBeDisabled();
+  await choices.first().click();
+  await page.locator('.survey-picker').getByRole('button', { name: '박서연', exact: true }).click();
+  await page.getByRole('button', { name: '변경 저장' }).click();
+  await expect(editResponse).toBeVisible();
+  await page.reload();
+  await editResponse.click();
+  await expect(choices.first()).toContainText('박서연');
+  await expect(choices.nth(1)).toContainText('이준호');
+  await page.getByRole('button', { name: '취소', exact: true }).click();
 
   await manage.click();
   await page.getByRole('menuitem', { name: '설문 공유', exact: true }).click();
@@ -59,6 +72,7 @@ test('Board notice opens an editable survey, locked after a single anonymous sub
   await page.getByRole('menuitem', { name: '설문 마감', exact: true }).click();
   await page.getByRole('dialog', { name: '설문을 마감할까요?' }).getByRole('button', { name: '마감', exact: true }).click();
   await expect(page.getByRole('region', { name: '설문 결과' })).toContainText('응답이 3명 이상일 때');
+  await expect(editResponse).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 

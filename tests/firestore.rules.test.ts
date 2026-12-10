@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { assertFails, assertSucceeds, initializeTestEnvironment } from '@firebase/rules-unit-testing';
 import type { RulesTestEnvironment } from '@firebase/rules-unit-testing';
-import { arrayUnion, Bytes, collection, deleteDoc, deleteField, doc, getDoc, getDocs, increment, query, setDoc, serverTimestamp, Timestamp, updateDoc, where, writeBatch } from 'firebase/firestore';
+import { arrayRemove, arrayUnion, Bytes, collection, deleteDoc, deleteField, doc, getDoc, getDocs, increment, query, setDoc, serverTimestamp, Timestamp, updateDoc, where, writeBatch } from 'firebase/firestore';
 
 const enabled=Boolean(process.env.FIRESTORE_EMULATOR_HOST);
 let environment: RulesTestEnvironment;
@@ -71,11 +71,13 @@ describe.skipIf(!enabled)('Firebase access boundaries',()=>{
     const edited = [{ ...questions[0], title: '수정한 질문' }, ...questions.slice(1)];
     for (const db of nonAdmins) await assertFails(updateDoc(doc(db, path), { revision: 2, questions: edited }));
     await assertSucceeds(updateDoc(doc(client('leader2'), path), { revision: 2, questions: edited }));
-    const changes = (id: string, total = 12) => Object.fromEntries(Array.from({length: total}, (_, index) =>
-      [`q${index + 1}`, { [id]: { id, tokens: arrayUnion(randomUUID()) } }]));
-    function submit(db: ReturnType<typeof client>, uid: string, counts: object, revision = 2, omitLast = false) {
+    const editTokens = questions.map(() => randomUUID());
+    const saveId = randomUUID();
+    const changes = (id: string, total = 12, tokens?: string[]) => Object.fromEntries(Array.from({length: total}, (_, index) =>
+      [`q${index + 1}`, { [id]: { id, tokens: arrayUnion(tokens?.[index] ?? randomUUID()) } }]));
+    function submit(db: ReturnType<typeof client>, uid: string, counts: object, revision = 2, omitLast = false, id?: string) {
       const batch = writeBatch(db);
-      batch.set(doc(db, path, 'participation', uid), { submitted: true });
+      batch.set(doc(db, path, 'participation', uid), id ? { submitted: true, saveId: id } : { submitted: true });
       for (const [partIndex, part] of parts.entries()) {
         if (omitLast && part === 'third') continue;
         const offset = partIndex * 4;
@@ -84,6 +86,20 @@ describe.skipIf(!enabled)('Firebase access boundaries',()=>{
           return index > offset && index <= offset + 4;
         }));
         batch.set(doc(db, path, 'results', part), { revision, total: increment(1), counts: shard }, { merge: true });
+      }
+      return batch.commit();
+    }
+    function revise(db: ReturnType<typeof client>, uid: string, tokens: string[], from: string, to: string, withProof = true) {
+      const batch = writeBatch(db);
+      batch.set(doc(db, path, 'participation', uid), { submitted: true, saveId: randomUUID() });
+      for (const [group, part] of parts.entries()) {
+        const offset = group * 4;
+        const moves = tokens.slice(offset, offset + 4).map((token, index) => [`q${offset + index + 1}`, { from, to, token }] as const);
+        if (withProof) batch.set(doc(db, path, 'editProofs', part), { at: serverTimestamp(), moves: Object.fromEntries(moves) });
+        batch.set(doc(db, path, 'results', part), { counts: Object.fromEntries(moves.map(([question, { token }]) => [question, {
+          [from]: { id: from, tokens: arrayRemove(token) },
+          [to]: { id: to, tokens: arrayUnion(token) },
+        }])) }, { merge: true });
       }
       return batch.commit();
     }
@@ -100,22 +116,35 @@ describe.skipIf(!enabled)('Firebase access boundaries',()=>{
     await assertFails(submit(voter, 'member', tampered));
     const double = { ...changes('creator'), q1: { creator: {id: 'creator', tokens: arrayUnion(randomUUID())}, leader: {id:'leader', tokens:arrayUnion(randomUUID())} } };
     await assertFails(submit(voter, 'member', double));
-    await assertSucceeds(submit(voter, 'member', changes('creator')));
+    await assertSucceeds(submit(voter, 'member', changes('creator', 12, editTokens), 2, false, saveId));
     await assertFails(submit(voter, 'member', changes('creator')));
     await assertFails(getDoc(doc(newcomer, path, 'participation/member')));
     await assertFails(updateDoc(doc(leader, path), { revision: 3, questions: questions.slice(0, 11) }));
-    expect((await assertSucceeds(getDocs(collection(leader, path, 'participation')))).docs[0].data()).toEqual({ submitted: true });
+    expect((await assertSucceeds(getDocs(collection(leader, path, 'participation')))).docs[0].data()).toEqual({ submitted: true, saveId });
     await Promise.all([assertSucceeds(submit(newcomer, 'creator', changes('creator'))), assertSucceeds(submit(leader, 'leader', changes('member')))]);
     await assertFails(getDoc(doc(leader, path, 'results/first')));
-    await assertSucceeds(updateDoc(doc(leader, path), { status: 'closed' }));
+    await assertFails(updateDoc(doc(voter, path, 'participation/member'), { saveId: randomUUID() }));
+    await assertFails(revise(voter, 'member', questions.map(() => randomUUID()), 'creator', 'member'));
+    await assertFails(revise(voter, 'member', editTokens, 'creator', 'member', false));
+    await assertFails(revise(voter, 'creator', editTokens, 'creator', 'member'));
+    await assertFails(revise(newcomer, 'creator', editTokens, 'creator', 'member'));
+    await assertSucceeds(revise(voter, 'member', editTokens, 'creator', 'member'));
+    await assertFails(getDoc(doc(leader, path, 'editProofs/first')));
+    await assertFails(getDoc(doc(voter, path, 'editProofs/first')));
+    await assertFails(revise(voter, 'member', editTokens, 'creator', 'member'));
+    const close = writeBatch(leader);
+    close.update(doc(leader, path), { status: 'closed' });
+    for (const part of parts) close.delete(doc(leader, path, 'editProofs', part));
+    await assertSucceeds(close.commit());
+    await assertFails(revise(voter, 'member', editTokens, 'member', 'creator'));
     for (const part of parts) {
       const result = (await assertSucceeds(getDoc(doc(leader, path, 'results', part)))).data();
       expect(result?.total).toBe(3);
       expect(Object.keys(result?.counts ?? {})).toHaveLength(4);
       for (const counts of Object.values(result?.counts ?? {}) as Record<string, {id: string; tokens: string[]}>[]) {
         expect(Object.keys(counts).sort()).toEqual(['creator', 'member']);
-        expect(counts.creator.tokens).toHaveLength(2);
-        expect(counts.member.tokens).toHaveLength(1);
+        expect(counts.creator.tokens).toHaveLength(1);
+        expect(counts.member.tokens).toHaveLength(2);
       }
     }
     await assertFails(getDoc(doc(voter, path, 'results/first')));

@@ -1,5 +1,6 @@
-import { arrayUnion, collection, doc, getDocFromServer, getDocsFromServer, increment, onSnapshot, query, updateDoc, where, writeBatch } from 'firebase/firestore';
+import { arrayRemove, arrayUnion, collection, doc, getDocFromServer, getDocsFromServer, increment, onSnapshot, query, serverTimestamp, where, writeBatch } from 'firebase/firestore';
 import { db, isDemo } from './firebase';
+import { runAppTransaction } from './transaction';
 import type { Member } from './types';
 import {
   defaultYearEndSurvey, MIN_SURVEY_RESULTS, surveyQuestionKey, YEAR_END_SURVEY_ID,
@@ -10,9 +11,43 @@ const demoKey = 'moim-demo-year-end-2026';
 const demoChange = 'moim-demo-year-end-changed';
 const tallyParts = ['first', 'second', 'third'] as const;
 const questionsPerPart = 4;
-type DemoData = { survey: YearEndSurvey; submitted: string[]; tally: SurveyTally };
+type DemoData = { survey: YearEndSurvey; submitted: string[]; tally: SurveyTally; saveIds?: Record<string, string> };
 type StoredTally = Omit<SurveyTally, 'counts'> & { counts: Record<string, Record<string, { id: string; tokens: string[] }>> };
+export type SurveyReceipt = { submitted: true; saveId?: string };
+export type BrowserBallot = { saveId: string; revision: number; choices: string[]; tokens: string[] };
+const browserBallots = new Map<string, BrowserBallot>();
 const emptyTally = (revision: number): SurveyTally => ({ revision, total: 0, counts: {} });
+const ballotKey = (uid: string, saveId: string) => `moim-survey-ballot:${YEAR_END_SURVEY_ID}:${uid}:${saveId}`;
+
+export function getBrowserBallot(uid: string, survey: YearEndSurvey, receipt: SurveyReceipt): BrowserBallot | null {
+  if (!receipt.saveId) return null;
+  const key = ballotKey(uid, receipt.saveId);
+  let ballot = browserBallots.get(key);
+  if (!ballot) {
+    try {
+      const stored = localStorage.getItem(key);
+      if (stored) ballot = JSON.parse(stored) as BrowserBallot;
+    } catch { /* A browser without persistent storage can still vote. */ }
+  }
+  return ballot && ballot.saveId === receipt.saveId && ballot.revision === survey.revision
+    && Array.isArray(ballot.choices) && Array.isArray(ballot.tokens)
+    && ballot.choices.length === survey.questions.length && ballot.tokens.length === ballot.choices.length
+    && ballot.choices.every(id => Object.hasOwn(survey.candidates, id)) ? ballot : null;
+}
+
+function rememberBallot(uid: string, ballot: BrowserBallot) {
+  const key = ballotKey(uid, ballot.saveId);
+  browserBallots.set(key, ballot);
+  try { localStorage.setItem(key, JSON.stringify(ballot)); }
+  catch { /* The ballot remains editable in this browser session. */ }
+}
+
+function forgetBallot(uid: string, ballot: BrowserBallot) {
+  const key = ballotKey(uid, ballot.saveId);
+  browserBallots.delete(key);
+  try { localStorage.removeItem(key); }
+  catch { /* An older receipt cannot authorize another edit. */ }
+}
 
 function demoData(): DemoData {
   const stored = localStorage.getItem(demoKey);
@@ -47,6 +82,7 @@ function database() {
 
 const surveyRef = () => doc(database(), 'yearEndSurveys', YEAR_END_SURVEY_ID);
 const tallyRef = (part: typeof tallyParts[number]) => doc(surveyRef(), 'results', part);
+const editProofRef = (part: typeof tallyParts[number]) => doc(surveyRef(), 'editProofs', part);
 const participationRef = (uid: string) => doc(surveyRef(), 'participation', uid);
 
 export function watchYearEndSurvey(receive: (value: YearEndSurvey) => void, fail: () => void) {
@@ -58,12 +94,13 @@ export function watchYearEndSurvey(receive: (value: YearEndSurvey) => void, fail
   }, fail);
 }
 
-export function watchOwnSubmission(uid: string, receive: (value: boolean) => void, fail: () => void) {
-  if (isDemo) return listenDemo(data => data.submitted.includes(uid), receive, fail);
+export function watchOwnSubmission(uid: string, receive: (value: SurveyReceipt | null) => void, fail: () => void) {
+  if (isDemo) return listenDemo<SurveyReceipt | null>(data => data.submitted.includes(uid)
+    ? { submitted: true, saveId: data.saveIds?.[uid] } : null, receive, fail);
   return onSnapshot(participationRef(uid), { includeMetadataChanges: true }, snapshot => {
     // A missing receipt in the local cache does not prove the member has not submitted.
     if (!snapshot.metadata.hasPendingWrites && (!snapshot.metadata.fromCache || snapshot.exists())) {
-      receive(snapshot.exists());
+      receive(snapshot.exists() ? snapshot.data() as SurveyReceipt : null);
     }
   }, fail);
 }
@@ -121,44 +158,99 @@ export async function closeYearEndSurvey() {
     saveDemo({ ...data, survey: { ...data.survey, status: 'closed' } });
     return;
   }
-  await updateDoc(surveyRef(), { status: 'closed' });
+  const batch = writeBatch(database());
+  batch.update(surveyRef(), { status: 'closed' });
+  for (const part of tallyParts) batch.delete(editProofRef(part));
+  await batch.commit();
 }
 
-export async function submitYearEndSurvey(survey: YearEndSurvey, uid: string, choices: string[]) {
-  if (choices.length !== survey.questions.length || choices.some(id => !Object.hasOwn(survey.candidates, id))) {
+export async function submitYearEndSurvey(survey: YearEndSurvey, uid: string, choices: string[], previous?: BrowserBallot): Promise<SurveyReceipt> {
+  if (survey.status !== 'open' || choices.length !== survey.questions.length || choices.some(id => !Object.hasOwn(survey.candidates, id))) {
     throw new Error('각 문항의 멤버를 선택해 주세요.');
   }
+  const ballot: BrowserBallot = {
+    saveId: crypto.randomUUID(), revision: survey.revision, choices,
+    tokens: previous?.tokens ?? choices.map(() => crypto.randomUUID()),
+  };
+  const receipt: SurveyReceipt = { submitted: true, saveId: ballot.saveId };
+  // Persist before committing so a reload or an ambiguous response cannot lose the edit capability.
+  rememberBallot(uid, ballot);
 
   if (isDemo) {
     const data = demoData();
-    if (data.submitted.includes(uid)) return;
-    if (data.survey.status !== 'open' || data.survey.revision !== survey.revision || !Object.hasOwn(data.survey.candidates, uid))
+    if (data.survey.status !== 'open' || data.survey.revision !== survey.revision || !Object.hasOwn(data.survey.candidates, uid)
+      || (previous ? data.saveIds?.[uid] !== previous.saveId : data.submitted.includes(uid)))
       throw new Error('설문이 변경되었어요. 다시 확인해 주세요.');
     const counts = Object.fromEntries(choices.map((id, index) => {
       const key = surveyQuestionKey(index);
       const old = data.tally.counts[key] ?? {};
-      return [key, { ...old, [id]: { id, count: (old[id]?.count ?? 0) + 1 } }];
+      const from = previous?.choices[index];
+      if (from === id) return [key, old];
+      const next = { ...old, [id]: { id, count: (old[id]?.count ?? 0) + 1 } };
+      if (from) next[from] = { id: from, count: old[from].count - 1 };
+      return [key, next];
     }));
-    saveDemo({ ...data, submitted: [...data.submitted, uid], tally: { revision: survey.revision, total: data.tally.total + 1, counts } });
-    return;
+    saveDemo({
+      ...data, submitted: previous ? data.submitted : [...data.submitted, uid],
+      saveIds: { ...data.saveIds, [uid]: ballot.saveId },
+      tally: { revision: survey.revision, total: data.tally.total + (previous ? 0 : 1), counts },
+    });
+    if (previous) forgetBallot(uid, previous);
+    return receipt;
   }
 
+  try {
+    if (previous) await replaceBallot(uid, previous, ballot, receipt);
+    else await recordBallot(uid, ballot, receipt);
+  } catch (error) {
+    const confirmed = await getDocFromServer(participationRef(uid)).catch(() => null);
+    if (confirmed?.data()?.saveId !== ballot.saveId) {
+      if (confirmed) forgetBallot(uid, ballot);
+      throw error;
+    }
+  }
+  if (previous) forgetBallot(uid, previous);
+  return receipt;
+}
+
+async function recordBallot(uid: string, ballot: BrowserBallot, receipt: SurveyReceipt) {
   const batch = writeBatch(database());
-  batch.set(participationRef(uid), { submitted: true });
+  batch.set(participationRef(uid), receipt);
   // Bound each rules evaluation while keeping all counters and the receipt in a single commit.
   for (const [partIndex, part] of tallyParts.entries()) {
     const offset = partIndex * questionsPerPart;
     // Array union does not return the current value in a Firestore commit response.
-    const counts = Object.fromEntries(choices.slice(offset, offset + questionsPerPart).map((id, index) => [
-      surveyQuestionKey(offset + index), { [id]: { id, tokens: arrayUnion(crypto.randomUUID()) } },
+    const counts = Object.fromEntries(ballot.choices.slice(offset, offset + questionsPerPart).map((id, index) => [
+      surveyQuestionKey(offset + index), { [id]: { id, tokens: arrayUnion(ballot.tokens[offset + index]) } },
     ]));
-    batch.set(tallyRef(part), { revision: survey.revision, total: increment(1), counts }, { merge: true });
+    batch.set(tallyRef(part), { revision: ballot.revision, total: increment(1), counts }, { merge: true });
   }
-  try {
-    await batch.commit();
-  } catch (error) {
-    // A retry after an ambiguous network failure should still resolve as submitted.
-    const receipt = await getDocFromServer(participationRef(uid)).catch(() => null);
-    if (!receipt?.exists()) throw error;
-  }
+  await batch.commit();
+}
+
+async function replaceBallot(uid: string, previous: BrowserBallot, next: BrowserBallot, receipt: SurveyReceipt) {
+  await runAppTransaction(database(), async transaction => {
+    const ref = participationRef(uid);
+    const saved = await transaction.get(ref);
+    if (saved.data()?.saveId !== previous.saveId) throw new Error('설문 응답이 변경되었어요.');
+    transaction.set(ref, receipt);
+    for (const [partIndex, part] of tallyParts.entries()) {
+      const offset = partIndex * questionsPerPart;
+      const moves = next.choices.slice(offset, offset + questionsPerPart).flatMap((to, index) => {
+        const position = offset + index;
+        const from = previous.choices[position];
+        return from === to ? [] : [{ question: surveyQuestionKey(position), from, to, token: previous.tokens[position] }];
+      });
+      if (moves.length === 0) continue;
+      transaction.set(editProofRef(part), {
+        at: serverTimestamp(),
+        moves: Object.fromEntries(moves.map(({ question, ...move }) => [question, move])),
+      });
+      // Neither array transform discloses the server-side contents in the commit response.
+      const counts = Object.fromEntries(moves.map(({ question, from, to, token }) => [
+        question, { [from]: { id: from, tokens: arrayRemove(token) }, [to]: { id: to, tokens: arrayUnion(token) } },
+      ]));
+      transaction.set(tallyRef(part), { counts }, { merge: true });
+    }
+  });
 }

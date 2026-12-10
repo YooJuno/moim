@@ -10,9 +10,10 @@ import { useI18n } from '../lib/preferences';
 import { useApp } from '../lib/store';
 import { uid } from '../lib/utils';
 import {
-  closeYearEndSurvey, readSurveyCandidates, readSurveyTally, saveYearEndSurvey, submitYearEndSurvey,
+  closeYearEndSurvey, getBrowserBallot, readSurveyCandidates, readSurveyTally, saveYearEndSurvey, submitYearEndSurvey,
   watchOwnSubmission, watchSubmittedMembers, watchYearEndSurvey,
 } from '../lib/year-end-survey-data';
+import type { BrowserBallot, SurveyReceipt } from '../lib/year-end-survey-data';
 import { MAX_SURVEY_QUESTIONS, MIN_SURVEY_RESULTS, surveyQuestionKey } from '../lib/year-end-survey';
 import type { SurveyQuestion, SurveyTally, YearEndSurvey as Survey } from '../lib/year-end-survey';
 import './year-end-survey.css';
@@ -25,7 +26,8 @@ export function YearEndSurvey() {
   const canParticipate = app.canParticipate;
   const [survey, setSurvey] = useState<Survey | null>(null);
   const [submitted, setSubmitted] = useState<string[] | null>(null);
-  const [ownSubmission, setOwnSubmission] = useState<{ uid: string; submitted: boolean } | null>(null);
+  const [ownSubmission, setOwnSubmission] = useState<{ uid: string; receipt: SurveyReceipt | null } | null>(null);
+  const [editingBallot, setEditingBallot] = useState<string | null>(null);
   const [editing, setEditing] = useState<Survey | null>(null);
   const [sharing, setSharing] = useState(false);
   const [closing, setClosing] = useState(false);
@@ -45,7 +47,7 @@ export function YearEndSurvey() {
   }, [viewingParticipation]);
   useEffect(() => {
     if (!userId || !canParticipate) return;
-    return watchOwnSubmission(userId, submitted => setOwnSubmission({ uid: userId, submitted }), () => setError(true));
+    return watchOwnSubmission(userId, receipt => setOwnSubmission({ uid: userId, receipt }), () => setError(true));
   }, [canParticipate, userId]);
 
   async function save(questions: SurveyQuestion[], start = false) {
@@ -86,7 +88,9 @@ export function YearEndSurvey() {
 
   const candidates = Object.entries(survey?.candidates ?? {}).sort((a, b) => a[1].localeCompare(b[1], 'ko'));
   const missing = submitted && candidates.filter(([id]) => !submitted.includes(id));
-  const personalStatus = ownSubmission?.uid === userId ? ownSubmission?.submitted : undefined;
+  const ownReceipt = ownSubmission?.uid === userId ? ownSubmission?.receipt : undefined;
+  const ballot = survey && live && eligible && userId && ownReceipt ? getBrowserBallot(userId, survey, ownReceipt) : null;
+  const previous = ballot?.saveId === editingBallot ? ballot : null;
   const share = { label: t('설문 공유'), icon: Share2, onSelect: () => setSharing(true) };
   const actions = !error && app.isAdmin && survey ? [
     ...(canEdit ? [{ label: t('질문 편집'), icon: Pencil, onSelect: () => setEditing(survey) }] : []),
@@ -114,10 +118,15 @@ export function YearEndSurvey() {
             <div className="survey-submit"><Button icon={Play} loading={busy} onClick={() => void save(survey.questions, true)}>{t('설문 시작')}</Button></div>
           </section> : <p className="survey-feedback">{t('아직 설문 시작 전이에요.')}</p>
         : locked ? <p className="survey-feedback">{t('설문이 마감됐어요.')}</p>
-        : personalStatus === true ? <p className="survey-feedback survey-success" role="status"><Check size={19} aria-hidden="true"/>{t('응답을 제출했어요.')}</p>
-        : eligible && personalStatus === false && userId
-          ? <SurveyForm key={`${userId}:${survey.revision}`} survey={survey} candidates={candidates} userId={userId}
-              onSubmitted={() => setOwnSubmission({ uid: userId, submitted: true })}/>
+        : eligible && userId && (ownReceipt === null || previous)
+          ? <SurveyForm key={`${userId}:${survey.revision}:${previous?.saveId ?? 'new'}`} survey={survey} candidates={candidates} userId={userId}
+              previous={previous ?? undefined} onCancel={() => setEditingBallot(null)}
+              onSubmitted={receipt => { setOwnSubmission({ uid: userId, receipt }); setEditingBallot(null); }}/>
+        : ownReceipt ? <div className="survey-receipt">
+            <p className="survey-feedback survey-success" role="status"><Check size={19} aria-hidden="true"/>{t('응답을 제출했어요.')}</p>
+            {ballot ? <Button size="sm" variant="secondary" icon={Pencil} onClick={() => setEditingBallot(ballot.saveId)}>{t('응답 수정')}</Button>
+              : <small>{t(ownReceipt.saveId ? '제출한 브라우저에서 응답을 수정할 수 있어요.' : '이전에 제출한 익명 응답은 수정할 수 없어요.')}</small>}
+          </div>
           : <p className="survey-feedback" role="status">{t(eligible ? '불러오는 중' : '설문 시작 당시 승인된 멤버만 참여할 수 있어요.')}</p>}
     </article>
 
@@ -151,23 +160,26 @@ function SurveyQuestionHeading({ question, index }: { question: SurveyQuestion; 
   </>;
 }
 
-function SurveyForm({ survey, candidates, userId, onSubmitted }: {
-  survey: Survey; candidates: [string, string][]; userId: string; onSubmitted: () => void;
+function SurveyForm({ survey, candidates, userId, previous, onSubmitted, onCancel }: {
+  survey: Survey; candidates: [string, string][]; userId: string; previous?: BrowserBallot;
+  onSubmitted: (receipt: SurveyReceipt) => void; onCancel: () => void;
 }) {
   const { t } = useI18n();
   const toast = useToast();
-  const [choices, setChoices] = useState(() => survey.questions.map(() => ''));
+  const [choices, setChoices] = useState(() => previous?.choices ?? survey.questions.map(() => ''));
   const [picking, setPicking] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const answered = choices.filter(Boolean).length;
+  const canSave = answered === choices.length && (!previous || choices.some((id, index) => id !== previous.choices[index]));
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (busy || choices.some(id => !id)) return;
+    if (busy || !canSave) return;
     setBusy(true);
     try {
-      await submitYearEndSurvey(survey, userId, choices);
-      onSubmitted();
+      const receipt = await submitYearEndSurvey(survey, userId, choices, previous);
+      if (previous) toast('수정한 응답을 저장했어요.');
+      onSubmitted(receipt);
     } catch {
       toast('응답을 제출할 수 없어요. 설문 상태를 확인해 주세요.', 'error');
     } finally {
@@ -192,7 +204,8 @@ function SurveyForm({ survey, candidates, userId, onSubmitted }: {
       })}</ol>
       <div className="survey-submit">
         <span role="status">{t('{0}/{1} 응답', { '0': answered, '1': choices.length })}</span>
-        <Button type="submit" disabled={answered !== choices.length} loading={busy}>{t('제출')}</Button>
+        {previous && <Button variant="secondary" disabled={busy} onClick={onCancel}>{t('취소')}</Button>}
+        <Button type="submit" disabled={!canSave} loading={busy}>{t(previous ? '변경 저장' : '제출')}</Button>
       </div>
     </form>
     {picking !== null && <Modal className="survey-picker" title={survey.questions[picking].title} onClose={() => setPicking(null)}>
@@ -258,7 +271,7 @@ function SurveyResults({ survey, total }: { survey: Survey; total: number }) {
       : error ? <p role="alert">{t('집계를 불러오지 못했어요.')}</p>
       : !result ? <p role="status">{t('불러오는 중')}</p>
       : <div className="survey-results">{survey.questions.map((question, index) => {
-        const votes = Object.values(result.counts[surveyQuestionKey(index)] ?? {})
+        const votes = Object.values(result.counts[surveyQuestionKey(index)] ?? {}).filter(vote => vote.count > 0)
           .sort((a, b) => b.count - a.count || survey.candidates[a.id].localeCompare(survey.candidates[b.id], 'ko'));
         return <details key={index}>
           <summary>{question.title}<ChevronRight size={16} aria-hidden="true"/></summary>

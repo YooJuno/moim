@@ -743,6 +743,19 @@ test('the anonymous year-end notice records participation and reveals totals onl
       await expect(awaiting.getByText(record.name, { exact: true })).toHaveCount(0);
       await voter.reload();
       await expect(voter.getByText('응답을 제출했어요.', { exact: true })).toBeVisible();
+      if (record === records[0]) {
+        await voter.getByRole('button', { name: '응답 수정', exact: true }).click();
+        const choice = voter.locator('.survey-choice').first();
+        await expect(choice).toContainText(records[0].name);
+        await choice.click();
+        await voter.locator('.survey-picker').getByRole('button', { name: records[1].name, exact: true }).click();
+        await voter.getByRole('button', { name: '변경 저장', exact: true }).click();
+        await expect(voter.getByRole('button', { name: '응답 수정', exact: true })).toBeVisible();
+        await expect(awaiting.getByText(record.name, { exact: true })).toHaveCount(0);
+        await voter.reload();
+        await voter.getByRole('button', { name: '응답 수정', exact: true }).click();
+        await expect(choice).toContainText(records[1].name);
+      }
     } finally {
       await context.close();
     }
@@ -755,7 +768,8 @@ test('the anonymous year-end notice records participation and reveals totals onl
   const result = page.getByRole('region', { name: '설문 결과' });
   await result.getByText('성장왕', { exact: true }).click();
   await expect(result.locator('details[open]')).toContainText(records[0].name);
-  await expect(result.locator('details[open]')).toContainText('3표');
+  await expect(result.locator('details[open]').getByRole('listitem').filter({ hasText: records[0].name })).toContainText('2표');
+  await expect(result.locator('details[open]').getByRole('listitem').filter({ hasText: records[1].name })).toContainText('1표');
   const context = await browser.newContext();
   try {
     const voter = await context.newPage();
@@ -763,6 +777,7 @@ test('the anonymous year-end notice records participation and reveals totals onl
     await voter.goto(path);
     await expect(voter.getByText('설문이 마감됐어요.', { exact: true })).toBeVisible();
     await expect(voter.getByRole('region', { name: '설문 결과' })).toHaveCount(0);
+    await expect(voter.getByRole('button', { name: '응답 수정', exact: true })).toHaveCount(0);
   } finally {
     await context.close();
   }
