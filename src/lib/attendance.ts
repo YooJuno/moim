@@ -1,7 +1,7 @@
 import { collection, doc, onSnapshot } from 'firebase/firestore';
 import { db } from './firebase';
 import { runAppTransaction } from './transaction';
-import type { Member, MoimEvent } from './types';
+import type { Member, MoimEvent, MvpVote, Rsvp } from './types';
 
 export type AttendanceEntry = Pick<MoimEvent, 'id' | 'title' | 'date' | 'start' | 'end'>;
 export interface AttendanceSession {
@@ -9,6 +9,17 @@ export interface AttendanceSession {
   attendees: Record<string, string>;
   revision: number;
 }
+
+export type AttendanceEvidence = 'rsvp' | 'mvp';
+export interface AttendanceDraft {
+  entry: AttendanceEntry;
+  evidence: Map<string, AttendanceEvidence>;
+}
+
+export const attendanceEvidenceLabel: Record<AttendanceEvidence, string> = {
+  rsvp: '참여 예정',
+  mvp: 'MVP 투표 참여',
+};
 
 const sessionCollection = 'attendanceSessions';
 const memberCollection = 'memberAttendance';
@@ -20,6 +31,26 @@ function database() {
 
 export function hasAttendanceEnded(event: MoimEvent, now = Date.now()) {
   return Date.parse(`${event.date}T${event.end}:00+09:00`) <= now;
+}
+
+function entryFromEvent({ id, title, date, start, end }: MoimEvent): AttendanceEntry {
+  return { id, title, date, start, end };
+}
+
+export function buildAttendanceDrafts(
+  events: MoimEvent[], rsvps: Rsvp[], votes: MvpVote[], now: number,
+): Map<string, AttendanceDraft> {
+  const drafts = new Map<string, AttendanceDraft>();
+  for (const event of events) {
+    if (hasAttendanceEnded(event, now)) drafts.set(event.id, { entry: entryFromEvent(event), evidence: new Map() });
+  }
+  for (const rsvp of rsvps) {
+    if (rsvp.status === 'going') drafts.get(rsvp.eventId)?.evidence.set(rsvp.memberId, 'rsvp');
+  }
+  for (const vote of votes) {
+    drafts.get(vote.eventId)?.evidence.set(vote.memberId, 'mvp');
+  }
+  return drafts;
 }
 
 export function makeAttendanceSession(
@@ -37,8 +68,7 @@ export function makeAttendanceSession(
     if (!name) throw new Error('참석 멤버 목록을 다시 확인해 주세요.');
     return [id, name];
   }));
-  const { id, title, date, start, end } = event;
-  return { entry: { id, title, date, start, end }, attendees, revision: expectedRevision + 1 };
+  return { entry: entryFromEvent(event), attendees, revision: expectedRevision + 1 };
 }
 
 export function watchEventAttendance(eventId: string, receive: (value: AttendanceSession | null) => void, fail: () => void) {
