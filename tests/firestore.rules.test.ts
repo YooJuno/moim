@@ -53,6 +53,49 @@ describe.skipIf(!enabled)('Firebase access boundaries',()=>{
   });
   afterAll(async()=>{await environment?.cleanup();});
 
+  it('counts each fresh login once using its connected provider and protects the member totals', async () => {
+    const authTime = Math.floor(Date.now() / 1000) - 5;
+    await environment.withSecurityRulesDisabled(async ctx => {
+      await setDoc(doc(ctx.firestore(), 'authAccounts', 'member'), { kakao: 'linked-subject' });
+    });
+    const session = (provider: string, time = authTime) => environment.authenticatedContext('member', {
+      auth_time: time, firebase: { sign_in_provider: provider, identities: {} },
+    }).firestore();
+    const google = session('google.com');
+    const social = session('custom', authTime + 1);
+    const save = (db: ReturnType<typeof client>, provider: string, time = authTime, uid = 'member', count = 1) =>
+      setDoc(doc(db, 'loginActivity', uid), {
+        lastProvider: provider, lastAuthTime: time, [provider]: { count: increment(count), lastAuthTime: time },
+      }, { merge: true });
+    await assertFails(save(google, 'google', authTime, 'creator'));
+    await assertFails(save(google, 'google', authTime, 'member', 2));
+    await assertFails(save(google, 'kakao'));
+    await assertFails(save(google, 'google', authTime - 1));
+    await assertSucceeds(save(google, 'google'));
+    await assertFails(save(google, 'google'));
+    await assertFails(save(social, 'naver', authTime + 1));
+    await assertSucceeds(save(social, 'kakao', authTime + 1));
+    await assertSucceeds(save(session('custom', authTime + 2), 'kakao', authTime + 2));
+    await assertFails(save(social, 'kakao', authTime + 1));
+    await environment.withSecurityRulesDisabled(async ctx => {
+      await updateDoc(doc(ctx.firestore(), 'authAccounts', 'member'), { naver: 'another-linked-subject' });
+    });
+    await assertFails(save(session('custom', authTime + 2), 'naver', authTime + 2));
+    await assertSucceeds(save(session('custom', authTime + 3), 'naver', authTime + 3));
+    await assertFails(save(session('google.com', authTime - 3600), 'google', authTime - 3600, 'member'));
+    await assertFails(getDoc(doc(google, 'loginActivity', 'member')));
+    await assertFails(getDoc(doc(google, 'authAccounts', 'member')));
+    await assertFails(getDoc(doc(client('treasurer'), 'loginActivity', 'member')));
+    await assertFails(deleteDoc(doc(client('leader'), 'loginActivity', 'member')));
+    expect((await assertSucceeds(getDoc(doc(client('leader'), 'loginActivity', 'member')))).data()).toEqual({
+      lastProvider: 'naver',
+      lastAuthTime: authTime + 3,
+      google: { count: 1, lastAuthTime: authTime },
+      kakao: { count: 2, lastAuthTime: authTime + 2 },
+      naver: { count: 1, lastAuthTime: authTime + 3 },
+    });
+  });
+
   it('keeps survey participation separate from totals and accepts exactly one complete ballot per active member', async () => {
     const path = 'yearEndSurveys/year-end-2026-official';
     const leader = client('leader'), voter = client('member'), newcomer = client('creator');

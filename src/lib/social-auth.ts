@@ -87,6 +87,7 @@ export async function exchangeSocialCallback(params:URLSearchParams):Promise<Soc
   if(attempt.intent==='link'){if(data.linked!==true||data.uid!==attempt.uid||auth.currentUser?.uid!==attempt.uid)throw new Error('연결할 계정이 일치하지 않아요. 기존 계정으로 다시 로그인해 주세요.');if(attempt.automatic&&attempt.calendarEventId)kickKakaoCalendarSync(attempt.calendarEventId);return {uid:data.uid,provider:attempt.provider,intent:'link',...(attempt.calendarEventId?{calendarEventId:attempt.calendarEventId}:{})};}
   if(typeof data.firebaseCustomToken!=='string'||!data.firebaseCustomToken||data.firebaseCustomToken.length>16384)throw new Error('로그인 응답을 확인하지 못했어요. 다시 시작해 주세요.');
   const credential=await signInWithCustomToken(auth,data.firebaseCustomToken);if(credential.user.uid!==data.uid){await signOut(auth);throw new Error('로그인 계정이 일치하지 않아요. 다시 시작해 주세요.');}
+  void import('./login-activity').then(({recordSuccessfulLogin})=>recordSuccessfulLogin(credential.user,attempt.provider)).catch(()=>{});
   return {uid:data.uid,provider:attempt.provider,intent:'signin',...(attempt.returnTo?{returnTo:attempt.returnTo}:{})};
 }
 

@@ -25,7 +25,10 @@ export function signInWithGoogle(auth: Auth): Promise<UserCredential> {
     reportError(error, { context: 'google-signin', kind: 'auth' });
     return Promise.reject(error);
   }
-  const result = request.catch(error => {
+  const result = request.then(credential => {
+    void import('./login-activity').then(({ recordSuccessfulLogin }) => recordSuccessfulLogin(credential.user, 'google')).catch(() => {});
+    return credential;
+  }).catch(error => {
     reportError(error, { context: 'google-signin', kind: 'auth' });
     throw error;
   }).finally(() => popupRequests.delete(auth));
