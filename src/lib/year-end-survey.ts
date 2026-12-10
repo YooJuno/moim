@@ -16,6 +16,11 @@ export interface SurveyQuestion {
   prompt: string;
 }
 
+export function sameSurveyQuestions(first: SurveyQuestion[], second: SurveyQuestion[]): boolean {
+  return first.length === second.length && first.every((question, index) =>
+    question.title === second[index].title && question.prompt === second[index].prompt);
+}
+
 export interface YearEndSurvey {
   status: 'draft' | 'open' | 'closed';
   revision: number;

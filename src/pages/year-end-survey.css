@@ -42,7 +42,7 @@
 .survey-admin ul li { padding: 3px 7px; font-size: 13px; }
 .survey-missing summary > span { margin-inline-end: auto; color: var(--text-6b7684); }
 .survey-editor { display: grid; gap: 12px; }
-.survey-editor > fieldset { display: grid; grid-template-columns: minmax(0, 1fr) 44px; gap: 4px 6px; margin: 0; padding: 8px 9px 9px; border: 1px solid var(--line); border-radius: 9px; min-width: 0; }
+.survey-editor > fieldset { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 6px; margin: 0; padding: 8px 9px 9px; border: 1px solid var(--line); border-radius: 9px; min-width: 0; }
 .survey-editor legend { padding: 0 4px; color: var(--text-6b7684); font-size: 12px; }
 .survey-editor .field { grid-column: 1; margin: 0 0 4px; }
 .survey-editor .icon-button { grid-column: 2; grid-row: 1; align-self: end; }

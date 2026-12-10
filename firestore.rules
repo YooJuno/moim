@@ -362,11 +362,15 @@ service cloud.firestore {
       allow update: if knownSurvey() && admin() && (
         (resource.data.status == 'open' && request.resource.data.status == 'closed'
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']))
-        || (validSurvey(request.resource.data) && request.resource.data.revision == resource.data.revision + 1
-          && ((resource.data.status == 'draft' && initialized(request.resource.data))
-            || (resource.data.status == 'open' && request.resource.data.status == 'open'
-              && request.resource.data.candidates == resource.data.candidates
-              && getAfter(resultPath('first')).data.total == 0))));
+        || (validSurvey(request.resource.data) && (
+          (resource.data.status == 'open'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['questions'])
+            && request.resource.data.questions.size() == resource.data.questions.size())
+          || (request.resource.data.revision == resource.data.revision + 1
+            && ((resource.data.status == 'draft' && initialized(request.resource.data))
+              || (resource.data.status == 'open' && request.resource.data.status == 'open'
+                && request.resource.data.candidates == resource.data.candidates
+                && getAfter(resultPath('first')).data.total == 0))))));
 
       match /participation/{uid} {
         allow get: if knownSurvey() && (admin() || (active() && uid == request.auth.uid));

@@ -3,7 +3,7 @@ import { db, isDemo } from './firebase';
 import { runAppTransaction } from './transaction';
 import type { Member } from './types';
 import {
-  defaultYearEndSurvey, MIN_SURVEY_RESULTS, surveyQuestionKey, YEAR_END_SURVEY_ID,
+  defaultYearEndSurvey, MIN_SURVEY_RESULTS, sameSurveyQuestions, surveyQuestionKey, YEAR_END_SURVEY_ID,
 } from './year-end-survey';
 import type { SurveyTally, YearEndSurvey } from './year-end-survey';
 
@@ -135,20 +135,35 @@ export async function readSurveyTally(): Promise<SurveyTally> {
 }
 
 export async function saveYearEndSurvey(previous: YearEndSurvey, next: YearEndSurvey) {
+  const starts = previous.status === 'draft' && next.status === 'open';
+  const textOnly = previous.status === 'open' && next.status === 'open' && next.revision === previous.revision;
+  function checkCurrent(current: YearEndSurvey) {
+    if (current.status !== previous.status || current.revision !== previous.revision
+      || !sameSurveyQuestions(current.questions, previous.questions) || current.status === 'closed') {
+      throw new Error('설문이 변경되었어요. 다시 확인해 주세요.');
+    }
+  }
+
   if (isDemo) {
     const data = demoData();
-    if (data.survey.revision !== previous.revision || data.survey.status !== previous.status
-      || data.survey.status === 'closed' || data.submitted.length) throw new Error('설문이 변경되었어요. 다시 확인해 주세요.');
-    saveDemo({ ...data, survey: next, tally: previous.status === 'draft' && next.status === 'open'
-      ? emptyTally(next.revision) : data.tally });
+    checkCurrent(data.survey);
+    if (data.submitted.length && (!textOnly || next.questions.length !== previous.questions.length)) {
+      throw new Error('응답이 들어온 뒤에는 질문 문구만 수정할 수 있어요.');
+    }
+    saveDemo({ ...data, survey: next, tally: starts ? emptyTally(next.revision) : data.tally });
     return;
   }
-  const batch = writeBatch(database());
-  batch.set(surveyRef(), next);
-  if (previous.status === 'draft' && next.status === 'open') {
-    for (const part of tallyParts) batch.set(tallyRef(part), emptyTally(next.revision));
-  }
-  await batch.commit();
+
+  await runAppTransaction(database(), async transaction => {
+    const ref = surveyRef();
+    const saved = await transaction.get(ref);
+    checkCurrent(saved.exists() ? saved.data() as YearEndSurvey : defaultYearEndSurvey);
+    if (textOnly) transaction.update(ref, { questions: next.questions });
+    else transaction.set(ref, next);
+    if (starts) {
+      for (const part of tallyParts) transaction.set(tallyRef(part), emptyTally(next.revision));
+    }
+  });
 }
 
 export async function closeYearEndSurvey() {

@@ -120,6 +120,11 @@ describe.skipIf(!enabled)('Firebase access boundaries',()=>{
     await assertFails(submit(voter, 'member', changes('creator')));
     await assertFails(getDoc(doc(newcomer, path, 'participation/member')));
     await assertFails(updateDoc(doc(leader, path), { revision: 3, questions: questions.slice(0, 11) }));
+    const revisedText = [{ ...edited[0], prompt: '응답 중 문구 수정' }, ...edited.slice(1)];
+    await assertFails(updateDoc(doc(voter, path), { questions: revisedText }));
+    await assertFails(updateDoc(doc(leader, path), { questions: revisedText.slice(0, 11) }));
+    await assertSucceeds(updateDoc(doc(leader, path), { questions: revisedText }));
+    expect((await getDoc(doc(leader, path))).data()).toMatchObject({ revision: 2, questions: revisedText });
     expect((await assertSucceeds(getDocs(collection(leader, path, 'participation')))).docs[0].data()).toEqual({ submitted: true, saveId });
     await Promise.all([assertSucceeds(submit(newcomer, 'creator', changes('creator'))), assertSucceeds(submit(leader, 'leader', changes('member')))]);
     await assertFails(getDoc(doc(leader, path, 'results/first')));
@@ -149,6 +154,7 @@ describe.skipIf(!enabled)('Firebase access boundaries',()=>{
     }
     await assertFails(getDoc(doc(voter, path, 'results/first')));
     await assertFails(updateDoc(doc(leader, path), { status: 'open', revision: 3 }));
+    await assertFails(updateDoc(doc(leader, path), { questions }));
   });
 
   it('hides a closed survey aggregate with fewer than three respondents', async () => {
