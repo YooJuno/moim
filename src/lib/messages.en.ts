@@ -3,7 +3,6 @@ export const messagesEn: Record<string, string> = {
   '2026 연말 설문': '2026 year-end survey',
   '테스트': 'Test',
   '테스트 제출': 'Submit a test response',
-  '테스트 응답은 집계되지 않아요.': 'Test responses are excluded from the results.',
   '공식 응답이 들어와 질문을 수정할 수 없어요.': 'The questions are locked because an official response was submitted.',
   '익명 설문': 'Anonymous survey',
   '초안': 'Draft',

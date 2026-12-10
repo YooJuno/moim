@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { Check, ChevronDown, ChevronLeft, ChevronRight, ClipboardList, LockKeyhole, Pencil, Play, Plus, Save, Share2, Square, Trash2 } from 'lucide-react';
+import { Check, ChevronDown, ChevronLeft, ChevronRight, ClipboardList, LockKeyhole, Pencil, Plus, Save, Share2, Square, Trash2 } from 'lucide-react';
 import { ActionMenu } from '../components/ActionMenu';
 import { InviteShare } from '../components/InviteShare';
 import { Button, Field, IconButton, Modal, useToast } from '../components/ui';
@@ -116,17 +116,18 @@ export function YearEndSurvey() {
           <p><LockKeyhole size={13} aria-hidden="true"/>{t('익명 설문')}
             {survey?.status === 'draft' && <span>· {t('테스트')}</span>}</p>
         </div>
-        {actions.length > 0 ? <ActionMenu label={t('설문 관리')} actions={actions} disabled={busy}/>
-          : live && canParticipate && <IconButton label={share.label} icon={Share2} onClick={share.onSelect}/>}
+        <div className="survey-heading-actions">
+          {!error && app.isAdmin && survey?.status === 'draft' && <Button size="sm" variant="secondary"
+            className="survey-start" loading={busy} onClick={() => void save(survey.questions, { start: true })}>
+            {t('투표 시작')}
+          </Button>}
+          {actions.length > 0 ? <ActionMenu label={t('설문 관리')} actions={actions} disabled={busy}/>
+            : live && canParticipate && <IconButton label={share.label} icon={Share2} onClick={share.onSelect}/>}
+        </div>
       </header>
       {error ? <p className="survey-feedback" role="alert">{t('설문을 불러오지 못했어요. 새로고침해 주세요.')}</p>
         : !survey ? <p className="survey-feedback" role="status">{t('불러오는 중')}</p>
         : survey.status === 'draft' ? <section aria-label={t('설문 질문')}>
-            <div className="survey-test-controls">
-              <p>{t('테스트 응답은 집계되지 않아요.')}</p>
-              {app.isAdmin && <Button size="sm" icon={Play} loading={busy}
-                onClick={() => void save(survey.questions, { start: true })}>{t('투표 시작')}</Button>}
-            </div>
             {userId && testCandidates.length > 0
               ? <SurveyForm key={`test:${survey.revision}`} survey={survey} candidates={testCandidates} userId={userId} preview/>
               : <ol className="survey-questions">{survey.questions.map((question, index) => <li className="survey-question" key={index}>
@@ -194,7 +195,6 @@ function SurveyForm({ survey, candidates, userId, previous, onSubmitted, onCance
     if (busy || !canSave) return;
     if (preview) {
       setChoices(survey.questions.map(() => ''));
-      toast('테스트 응답은 집계되지 않아요.');
       return;
     }
     setBusy(true);
