@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 
 const surveyPath = '/board?survey=year-end-2026';
 
-test('Board notice allows editing wording and changing responses before close', async ({ page }) => {
+test('test responses do not lock the official ballot and the first real response locks questions', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.clock.setFixedTime(new Date('2026-12-10T12:00:00+09:00'));
   await page.goto('/polls');
@@ -13,6 +13,13 @@ test('Board notice allows editing wording and changing responses before close', 
   const preview = page.getByRole('region', { name: '설문 질문' });
   await expect(preview.locator('.survey-question')).toHaveCount(6);
   await expect(preview).toContainText('슛보다 말이 먼저 나가고, 득점보다 입담으로 상대를 압도하는 사람은?');
+  const choices = page.locator('.survey-choice');
+  for (const choice of await choices.all()) {
+    await choice.click();
+    await page.locator('.survey-picker').getByRole('button', { name: '이준호', exact: true }).click();
+  }
+  await page.getByRole('button', { name: '테스트 제출', exact: true }).click();
+  await expect(page.getByRole('region', { name: '미응답자' })).toHaveCount(0);
   const manage = page.getByRole('button', { name: '설문 관리', exact: true });
   await manage.click();
   await page.getByRole('menuitem', { name: '질문 편집', exact: true }).click();
@@ -27,9 +34,8 @@ test('Board notice allows editing wording and changing responses before close', 
   await expect(preview).not.toContainText('체력왕');
   await page.reload();
   await expect(preview).toContainText('팀워크상');
-  await page.getByRole('button', { name: '설문 시작', exact: true }).click();
+  await page.getByRole('button', { name: '투표 시작', exact: true }).click();
 
-  const choices = page.locator('.survey-choice');
   await expect(choices).toHaveCount(6);
   await expect(page.getByRole('button', { name: '제출', exact: true })).toBeDisabled();
   const missing = page.getByRole('region', { name: '미응답자' });
@@ -45,19 +51,14 @@ test('Board notice allows editing wording and changing responses before close', 
   await expect(page.getByText('응답을 제출했어요.', { exact: true })).toBeVisible();
   await expect(missing.getByText('김민서', { exact: true })).toHaveCount(0);
   await manage.click();
-  await page.getByRole('menuitem', { name: '질문 편집', exact: true }).click();
-  await expect(editor.getByRole('button', { name: '질문 추가', exact: true })).toHaveCount(0);
-  await expect(editor.getByRole('button', { name: '질문 1 삭제', exact: true })).toHaveCount(0);
-  await editor.getByRole('group', { name: '질문 1', exact: true }).getByLabel('제목').fill('올해 성장왕');
-  await editor.getByRole('button', { name: '저장', exact: true }).click();
-  await expect(editor).toHaveCount(0);
+  await expect(page.getByRole('menuitem', { name: '질문 편집', exact: true })).toHaveCount(0);
   await expect(page.getByRole('region', { name: '설문 결과' })).toHaveCount(0);
   await page.reload();
   await expect(page.getByText('응답을 제출했어요.', { exact: true })).toBeVisible();
   const editResponse = page.getByRole('button', { name: '응답 수정', exact: true });
   await editResponse.click();
   await expect(choices.first()).toContainText('이준호');
-  await expect(page.getByRole('heading', { name: '올해 성장왕' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '성장왕 2026' })).toBeVisible();
   await expect(page.getByRole('button', { name: '변경 저장' })).toBeDisabled();
   await choices.first().click();
   await page.locator('.survey-picker').getByRole('button', { name: '박서연', exact: true }).click();

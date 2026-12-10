@@ -54,7 +54,7 @@ describe.skipIf(!enabled)('Firebase access boundaries',()=>{
   afterAll(async()=>{await environment?.cleanup();});
 
   it('keeps survey participation separate from totals and accepts exactly one complete ballot per active member', async () => {
-    const path = 'yearEndSurveys/year-end-2026';
+    const path = 'yearEndSurveys/year-end-2026-official';
     const leader = client('leader'), voter = client('member'), newcomer = client('creator');
     const candidates = { leader: '회장', member: '멤버', creator: '신규', pending: '대기' };
     // Exercise the largest allowed ballot and an edit with a stale concurrent ballot.
@@ -68,6 +68,7 @@ describe.skipIf(!enabled)('Firebase access boundaries',()=>{
     const parts = ['first', 'second', 'third'];
     for (const part of parts) publish.set(doc(leader, path, 'results', part), { revision: 1, total: 0, counts: {} });
     await assertSucceeds(publish.commit());
+    await assertFails(setDoc(doc(leader, 'yearEndSurveys/year-end-2026'), draft));
     const edited = [{ ...questions[0], title: '수정한 질문' }, ...questions.slice(1)];
     for (const db of nonAdmins) await assertFails(updateDoc(doc(db, path), { revision: 2, questions: edited }));
     await assertSucceeds(updateDoc(doc(client('leader2'), path), { revision: 2, questions: edited }));
@@ -123,8 +124,8 @@ describe.skipIf(!enabled)('Firebase access boundaries',()=>{
     const revisedText = [{ ...edited[0], prompt: '응답 중 문구 수정' }, ...edited.slice(1)];
     await assertFails(updateDoc(doc(voter, path), { questions: revisedText }));
     await assertFails(updateDoc(doc(leader, path), { questions: revisedText.slice(0, 11) }));
-    await assertSucceeds(updateDoc(doc(leader, path), { questions: revisedText }));
-    expect((await getDoc(doc(leader, path))).data()).toMatchObject({ revision: 2, questions: revisedText });
+    await assertFails(updateDoc(doc(leader, path), { questions: revisedText }));
+    expect((await getDoc(doc(leader, path))).data()).toMatchObject({ revision: 2, questions: edited });
     expect((await assertSucceeds(getDocs(collection(leader, path, 'participation')))).docs[0].data()).toEqual({ submitted: true, saveId });
     await Promise.all([assertSucceeds(submit(newcomer, 'creator', changes('creator'))), assertSucceeds(submit(leader, 'leader', changes('member')))]);
     await assertFails(getDoc(doc(leader, path, 'results/first')));
@@ -159,10 +160,10 @@ describe.skipIf(!enabled)('Firebase access boundaries',()=>{
 
   it('hides a closed survey aggregate with fewer than three respondents', async () => {
     await environment.withSecurityRulesDisabled(async ctx => {
-      await setDoc(doc(ctx.firestore(), 'yearEndSurveys/year-end-2026'), { status: 'closed' });
-      await setDoc(doc(ctx.firestore(), 'yearEndSurveys/year-end-2026/results/first'), { total: 2 });
+      await setDoc(doc(ctx.firestore(), 'yearEndSurveys/year-end-2026-official'), { status: 'closed' });
+      await setDoc(doc(ctx.firestore(), 'yearEndSurveys/year-end-2026-official/results/first'), { total: 2 });
     });
-    await assertFails(getDoc(doc(client('leader'), 'yearEndSurveys/year-end-2026/results/first')));
+    await assertFails(getDoc(doc(client('leader'), 'yearEndSurveys/year-end-2026-official/results/first')));
   });
 
   it('allows a member with no email to register only their verified sign-in email', async () => {

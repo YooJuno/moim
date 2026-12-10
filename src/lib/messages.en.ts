@@ -1,6 +1,10 @@
 /** Static interface copy. Member names and group content are never translated. */
 export const messagesEn: Record<string, string> = {
   '2026 연말 설문': '2026 year-end survey',
+  '테스트': 'Test',
+  '테스트 제출': 'Submit a test response',
+  '테스트 응답은 집계되지 않아요.': 'Test responses are excluded from the results.',
+  '공식 응답이 들어와 질문을 수정할 수 없어요.': 'The questions are locked because an official response was submitted.',
   '익명 설문': 'Anonymous survey',
   '초안': 'Draft',
   '시작 전': 'Upcoming',
@@ -37,8 +41,6 @@ export const messagesEn: Record<string, string> = {
   '참여할 멤버가 없어요.': 'There are no eligible members.',
   '연말 설문을 열었어요.': 'The year-end survey is open.',
   '질문을 저장했어요.': 'Questions saved.',
-  '응답이 들어온 뒤에는 질문 문구만 수정할 수 있어요.': 'You can edit the wording once responses have been submitted.',
-  '응답이 들어왔어요. 편집을 다시 열면 질문 문구를 수정할 수 있어요.': 'A response came in. Reopen the editor to update the wording.',
   '설문이 변경되었어요. 편집을 닫고 다시 열어 주세요.': 'The survey changed. Close and reopen the editor.',
   '질문을 저장할 수 없어요. 설문 상태를 확인해 주세요.': 'Could not save the questions. Check the survey status.',
   '설문을 마감했어요.': 'Survey closed.',

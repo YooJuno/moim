@@ -3,11 +3,11 @@ import { db, isDemo } from './firebase';
 import { runAppTransaction } from './transaction';
 import type { Member } from './types';
 import {
-  defaultYearEndSurvey, MIN_SURVEY_RESULTS, sameSurveyQuestions, surveyQuestionKey, YEAR_END_SURVEY_ID,
+  defaultYearEndSurvey, MIN_SURVEY_RESULTS, sameSurveyQuestions, surveyQuestionKey, YEAR_END_OFFICIAL_SURVEY_ID,
 } from './year-end-survey';
 import type { SurveyTally, YearEndSurvey } from './year-end-survey';
 
-const demoKey = 'moim-demo-year-end-2026';
+const demoKey = `moim-demo-${YEAR_END_OFFICIAL_SURVEY_ID}`;
 const demoChange = 'moim-demo-year-end-changed';
 const tallyParts = ['first', 'second', 'third'] as const;
 const questionsPerPart = 4;
@@ -17,7 +17,7 @@ export type SurveyReceipt = { submitted: true; saveId?: string };
 export type BrowserBallot = { saveId: string; revision: number; choices: string[]; tokens: string[] };
 const browserBallots = new Map<string, BrowserBallot>();
 const emptyTally = (revision: number): SurveyTally => ({ revision, total: 0, counts: {} });
-const ballotKey = (uid: string, saveId: string) => `moim-survey-ballot:${YEAR_END_SURVEY_ID}:${uid}:${saveId}`;
+const ballotKey = (uid: string, saveId: string) => `moim-survey-ballot:${YEAR_END_OFFICIAL_SURVEY_ID}:${uid}:${saveId}`;
 
 export function getBrowserBallot(uid: string, survey: YearEndSurvey, receipt: SurveyReceipt): BrowserBallot | null {
   if (!receipt.saveId) return null;
@@ -80,7 +80,7 @@ function database() {
   return db;
 }
 
-const surveyRef = () => doc(database(), 'yearEndSurveys', YEAR_END_SURVEY_ID);
+const surveyRef = () => doc(database(), 'yearEndSurveys', YEAR_END_OFFICIAL_SURVEY_ID);
 const tallyRef = (part: typeof tallyParts[number]) => doc(surveyRef(), 'results', part);
 const editProofRef = (part: typeof tallyParts[number]) => doc(surveyRef(), 'editProofs', part);
 const participationRef = (uid: string) => doc(surveyRef(), 'participation', uid);
@@ -147,8 +147,8 @@ export async function saveYearEndSurvey(previous: YearEndSurvey, next: YearEndSu
   if (isDemo) {
     const data = demoData();
     checkCurrent(data.survey);
-    if (data.submitted.length && (!textOnly || next.questions.length !== previous.questions.length)) {
-      throw new Error('응답이 들어온 뒤에는 질문 문구만 수정할 수 있어요.');
+    if (data.submitted.length) {
+      throw new Error('첫 응답이 제출되어 질문을 수정할 수 없어요.');
     }
     saveDemo({ ...data, survey: next, tally: starts ? emptyTally(next.revision) : data.tally });
     return;

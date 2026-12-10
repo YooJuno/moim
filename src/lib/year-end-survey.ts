@@ -1,4 +1,5 @@
 export const YEAR_END_SURVEY_ID = 'year-end-2026';
+export const YEAR_END_OFFICIAL_SURVEY_ID = 'year-end-2026-official';
 export const YEAR_END_SURVEY_PATH = `/board?survey=${YEAR_END_SURVEY_ID}`;
 export const YEAR_END_NOTICE_START = Date.parse('2026-12-10T00:00:00+09:00');
 export const YEAR_END_NOTICE_END = Date.parse('2026-12-13T00:00:00+09:00');

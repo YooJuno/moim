@@ -37,8 +37,8 @@ export function YearEndSurvey() {
   const eligible = canParticipate && !!userId && !!survey && Object.hasOwn(survey.candidates, userId);
   const live = survey?.status === 'open';
   const locked = survey?.status === 'closed';
-  const canEdit = !!survey && app.isAdmin && !locked;
-  const canChangeList = survey?.status === 'draft' || (live && submitted?.length === 0);
+  const responsesStarted = !!submitted?.length;
+  const canEdit = app.isAdmin && (survey?.status === 'draft' || (live && submitted?.length === 0));
   const editingCurrent = !!editing && !!survey && editing.status === survey.status
     && editing.revision === survey.revision && sameSurveyQuestions(editing.questions, survey.questions);
   const viewingParticipation = app.isAdmin && (live || locked);
@@ -56,7 +56,7 @@ export function YearEndSurvey() {
   async function save(questions: SurveyQuestion[], { start = false, changesList = false } = {}) {
     const previous = start ? survey : editing;
     if (!canEdit || !previous || busy) return;
-    if (start ? previous.status !== 'draft' : !editingCurrent || (changesList && !canChangeList)) return;
+    if (start ? previous.status !== 'draft' : !editingCurrent) return;
     setBusy(true);
     try {
       const candidates = start ? await readSurveyCandidates(app.members) : previous.candidates;
@@ -93,6 +93,10 @@ export function YearEndSurvey() {
   }
 
   const candidates = Object.entries(survey?.candidates ?? {}).sort((a, b) => a[1].localeCompare(b[1], 'ko'));
+  const testCandidates: [string, string][] = survey?.status === 'draft' && canParticipate ? app.members
+    .filter(member => member.status === 'active' && !member.removedAt && !member.isRoster)
+    .map((member): [string, string] => [member.id, member.name])
+    .sort((a, b) => a[1].localeCompare(b[1], 'ko')) : [];
   const missing = submitted && candidates.filter(([id]) => !submitted.includes(id));
   const ownReceipt = ownSubmission?.uid === userId ? ownSubmission?.receipt : undefined;
   const ballot = survey && live && eligible && userId && ownReceipt ? getBrowserBallot(userId, survey, ownReceipt) : null;
@@ -110,19 +114,25 @@ export function YearEndSurvey() {
         <div>
           <h1 id="year-end-title">{t('2026 연말 설문')}</h1>
           <p><LockKeyhole size={13} aria-hidden="true"/>{t('익명 설문')}
-            {app.isAdmin && survey?.status === 'draft' && <span>· {t('초안')}</span>}</p>
+            {survey?.status === 'draft' && <span>· {t('테스트')}</span>}</p>
         </div>
         {actions.length > 0 ? <ActionMenu label={t('설문 관리')} actions={actions} disabled={busy}/>
           : live && canParticipate && <IconButton label={share.label} icon={Share2} onClick={share.onSelect}/>}
       </header>
       {error ? <p className="survey-feedback" role="alert">{t('설문을 불러오지 못했어요. 새로고침해 주세요.')}</p>
         : !survey ? <p className="survey-feedback" role="status">{t('불러오는 중')}</p>
-        : survey.status === 'draft' ? app.isAdmin ? <section aria-label={t('설문 질문')}>
-            <ol className="survey-questions">{survey.questions.map((question, index) => <li className="survey-question" key={index}>
-              <SurveyQuestionHeading question={question} index={index}/>
-            </li>)}</ol>
-            <div className="survey-submit"><Button icon={Play} loading={busy} onClick={() => void save(survey.questions, { start: true })}>{t('설문 시작')}</Button></div>
-          </section> : <p className="survey-feedback">{t('아직 설문 시작 전이에요.')}</p>
+        : survey.status === 'draft' ? <section aria-label={t('설문 질문')}>
+            <div className="survey-test-controls">
+              <p>{t('테스트 응답은 집계되지 않아요.')}</p>
+              {app.isAdmin && <Button size="sm" icon={Play} loading={busy}
+                onClick={() => void save(survey.questions, { start: true })}>{t('투표 시작')}</Button>}
+            </div>
+            {userId && testCandidates.length > 0
+              ? <SurveyForm key={`test:${survey.revision}`} survey={survey} candidates={testCandidates} userId={userId} preview/>
+              : <ol className="survey-questions">{survey.questions.map((question, index) => <li className="survey-question" key={index}>
+                <SurveyQuestionHeading question={question} index={index}/>
+              </li>)}</ol>}
+          </section>
         : locked ? <p className="survey-feedback">{t('설문이 마감됐어요.')}</p>
         : eligible && userId && (ownReceipt === null || previous)
           ? <SurveyForm key={`${userId}:${survey.revision}:${previous?.saveId ?? 'new'}`} survey={survey} candidates={candidates} userId={userId}
@@ -148,7 +158,7 @@ export function YearEndSurvey() {
       {locked && app.isAdmin && submitted && <SurveyResults survey={survey} total={submitted.length}/>}
 
       {app.isAdmin && editing && <SurveyEditor questions={editing.questions} busy={busy}
-        canSave={canEdit && editingCurrent} canChangeList={canChangeList}
+        canSave={canEdit && editingCurrent} responsesStarted={responsesStarted}
         onSave={(questions, changesList) => void save(questions, { changesList })} onClose={() => setEditing(null)}/>}
       {sharing && live && <InviteShare survey onClose={() => setSharing(false)}/>}
       {closing && live && <Modal title={t('설문을 마감할까요?')} busy={busy} onClose={() => setClosing(false)}
@@ -167,9 +177,9 @@ function SurveyQuestionHeading({ question, index }: { question: SurveyQuestion; 
   </>;
 }
 
-function SurveyForm({ survey, candidates, userId, previous, onSubmitted, onCancel }: {
-  survey: Survey; candidates: [string, string][]; userId: string; previous?: BrowserBallot;
-  onSubmitted: (receipt: SurveyReceipt) => void; onCancel: () => void;
+function SurveyForm({ survey, candidates, userId, previous, onSubmitted, onCancel, preview = false }: {
+  survey: Survey; candidates: [string, string][]; userId: string; previous?: BrowserBallot; preview?: boolean;
+  onSubmitted?: (receipt: SurveyReceipt) => void; onCancel?: () => void;
 }) {
   const { t } = useI18n();
   const toast = useToast();
@@ -182,11 +192,16 @@ function SurveyForm({ survey, candidates, userId, previous, onSubmitted, onCance
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (busy || !canSave) return;
+    if (preview) {
+      setChoices(survey.questions.map(() => ''));
+      toast('테스트 응답은 집계되지 않아요.');
+      return;
+    }
     setBusy(true);
     try {
       const receipt = await submitYearEndSurvey(survey, userId, choices, previous);
       if (previous) toast('수정한 응답을 저장했어요.');
-      onSubmitted(receipt);
+      onSubmitted?.(receipt);
     } catch {
       toast('응답을 제출할 수 없어요. 설문 상태를 확인해 주세요.', 'error');
     } finally {
@@ -212,7 +227,7 @@ function SurveyForm({ survey, candidates, userId, previous, onSubmitted, onCance
       <div className="survey-submit">
         <span role="status">{t('{0}/{1} 응답', { '0': answered, '1': choices.length })}</span>
         {previous && <Button variant="secondary" disabled={busy} onClick={onCancel}>{t('취소')}</Button>}
-        <Button type="submit" disabled={!canSave} loading={busy}>{t(previous ? '변경 저장' : '제출')}</Button>
+        <Button type="submit" disabled={!canSave} loading={busy}>{t(preview ? '테스트 제출' : previous ? '변경 저장' : '제출')}</Button>
       </div>
     </form>
     {picking !== null && <Modal className="survey-picker" title={survey.questions[picking].title} onClose={() => setPicking(null)}>
@@ -226,8 +241,8 @@ function SurveyForm({ survey, candidates, userId, previous, onSubmitted, onCance
   </>;
 }
 
-function SurveyEditor({ questions, busy, canSave, canChangeList, onSave, onClose }: {
-  questions: SurveyQuestion[]; busy: boolean; canSave: boolean; canChangeList: boolean;
+function SurveyEditor({ questions, busy, canSave, responsesStarted, onSave, onClose }: {
+  questions: SurveyQuestion[]; busy: boolean; canSave: boolean; responsesStarted: boolean;
   onSave: (questions: SurveyQuestion[], changesList: boolean) => void; onClose: () => void;
 }) {
   const { t } = useI18n();
@@ -235,7 +250,7 @@ function SurveyEditor({ questions, busy, canSave, canChangeList, onSave, onClose
   const edited = draft.map(row => ({ title: row.title.trim(), prompt: row.prompt.trim() }));
   const changesList = draft.length !== questions.length || draft.some((row, index) => row.key !== `question-${index}`);
   const dirty = changesList || !sameSurveyQuestions(edited, questions);
-  const saveEnabled = canSave && (!changesList || canChangeList) && dirty && edited.every(row => row.title && row.prompt);
+  const saveEnabled = canSave && dirty && edited.every(row => row.title && row.prompt);
   const close = useDraftClose(dirty, busy, onClose);
   function change(key: string, field: 'title' | 'prompt', value: string) {
     setDraft(rows => rows.map(row => row.key === key ? { ...row, [field]: value } : row));
@@ -248,19 +263,18 @@ function SurveyEditor({ questions, busy, canSave, canChangeList, onSave, onClose
       event.preventDefault();
       if (saveEnabled && !busy) onSave(edited, changesList);
     }}>
-      {!canChangeList && <p className="muted" role="status">{t(changesList
-        ? '응답이 들어왔어요. 편집을 다시 열면 질문 문구를 수정할 수 있어요.'
-        : '응답이 들어온 뒤에는 질문 문구만 수정할 수 있어요.')}</p>}
       {draft.map((row, index) => <fieldset key={row.key}>
         <legend>{t('질문 {0}', { '0': index + 1 })}</legend>
         <Field label={t('제목')}><input maxLength={40} required value={row.title} onChange={event => change(row.key, 'title', event.target.value)}/></Field>
         <Field label={t('질문')}><textarea maxLength={200} required rows={2} value={row.prompt} onChange={event => change(row.key, 'prompt', event.target.value)}/></Field>
-        {canChangeList && <IconButton label={t('질문 {0} 삭제', { '0': index + 1 })} icon={Trash2} disabled={draft.length === 1 || busy}
-          onClick={() => setDraft(rows => rows.filter(item => item.key !== row.key))}/>}
+        <IconButton label={t('질문 {0} 삭제', { '0': index + 1 })} icon={Trash2} disabled={!canSave || draft.length === 1 || busy}
+          onClick={() => setDraft(rows => rows.filter(item => item.key !== row.key))}/>
       </fieldset>)}
-      {canChangeList && <Button size="sm" variant="secondary" icon={Plus} disabled={draft.length >= MAX_SURVEY_QUESTIONS || busy}
-        onClick={() => setDraft(rows => [...rows, { key: uid(), title: '', prompt: '' }])}>{t('질문 추가')}</Button>}
-      {!canSave && <p className="muted" role="status">{t('설문이 변경되었어요. 편집을 닫고 다시 열어 주세요.')}</p>}
+      <Button size="sm" variant="secondary" icon={Plus} disabled={!canSave || draft.length >= MAX_SURVEY_QUESTIONS || busy}
+        onClick={() => setDraft(rows => [...rows, { key: uid(), title: '', prompt: '' }])}>{t('질문 추가')}</Button>
+      {!canSave && <p className="muted" role="status">{t(responsesStarted
+        ? '공식 응답이 들어와 질문을 수정할 수 없어요.'
+        : '설문이 변경되었어요. 편집을 닫고 다시 열어 주세요.')}</p>}
     </form>
   </Modal>{close.confirmation}</>;
 }

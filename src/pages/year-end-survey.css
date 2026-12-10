@@ -5,6 +5,9 @@
 .survey-title-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; border-bottom: 1px solid var(--line); padding: 18px 0 15px; }
 .survey-title-row h1 { margin: 0; font-size: clamp(21px, 4vw, 27px); letter-spacing: -.035em; line-height: 1.35; }
 .survey-title-row p { display: flex; align-items: center; gap: 5px; margin: 6px 0 0; color: var(--text-6b7684); font-size: 12px; }
+.survey-test-controls { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.survey-test-controls p { margin: 0; color: var(--text-6b7684); font-size: 12px; }
+.survey-test-controls .button { min-height: 44px; }
 .survey-title-row :is(.icon-button, .action-menu .button), .survey-editor .icon-button { width: 44px; height: 44px; flex: 0 0 44px; }
 .survey-questions { display: grid; list-style: none; padding: 0; margin: 0; }
 .survey-question { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 1px 10px; padding: 9px 0 14px; }

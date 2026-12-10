@@ -712,7 +712,7 @@ test('the anonymous year-end notice records participation and reveals totals onl
   await login(page, leaderEmail);
   await page.goto(path);
   await expect(page.getByRole('region', { name: '설문 질문' }).locator('.survey-question')).toHaveCount(6);
-  await page.getByRole('button', { name: '설문 시작', exact: true }).click();
+  await page.getByRole('button', { name: '투표 시작', exact: true }).click();
   const awaiting = page.getByRole('region', { name: '미응답자' });
 
   async function answer(voter: Page, candidate: string) {
@@ -745,14 +745,10 @@ test('the anonymous year-end notice records participation and reveals totals onl
       await expect(voter.getByText('응답을 제출했어요.', { exact: true })).toBeVisible();
       if (record === records[0]) {
         await manage.click();
-        await page.getByRole('menuitem', { name: '질문 편집', exact: true }).click();
-        const editor = page.getByRole('dialog', { name: '질문 편집', exact: true });
-        await expect(editor.getByRole('button', { name: '질문 추가', exact: true })).toHaveCount(0);
-        await editor.getByRole('group', { name: '질문 1', exact: true }).getByLabel('제목').fill('올해 성장왕');
-        await editor.getByRole('button', { name: '저장', exact: true }).click();
-        await expect(editor).toHaveCount(0);
+        await expect(page.getByRole('menuitem', { name: '질문 편집', exact: true })).toHaveCount(0);
+        await page.keyboard.press('Escape');
         await voter.getByRole('button', { name: '응답 수정', exact: true }).click();
-        await expect(voter.getByRole('heading', { name: '올해 성장왕' })).toBeVisible();
+        await expect(voter.getByRole('heading', { name: '성장왕' })).toBeVisible();
         const choice = voter.locator('.survey-choice').first();
         await expect(choice).toContainText(records[0].name);
         await choice.click();
@@ -774,7 +770,7 @@ test('the anonymous year-end notice records participation and reveals totals onl
   await page.getByRole('menuitem', { name: '설문 마감', exact: true }).click();
   await page.getByRole('dialog', { name: '설문을 마감할까요?' }).getByRole('button', { name: '마감', exact: true }).click();
   const result = page.getByRole('region', { name: '설문 결과' });
-  await result.getByText('올해 성장왕', { exact: true }).click();
+  await result.getByText('성장왕', { exact: true }).click();
   await expect(result.locator('details[open]')).toContainText(records[0].name);
   await expect(result.locator('details[open]').getByRole('listitem').filter({ hasText: records[0].name })).toContainText('2표');
   await expect(result.locator('details[open]').getByRole('listitem').filter({ hasText: records[1].name })).toContainText('1표');

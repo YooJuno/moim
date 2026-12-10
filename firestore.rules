@@ -301,7 +301,7 @@ service cloud.firestore {
       function resultPath(part) { return /databases/$(database)/documents/yearEndSurveys/$(surveyId)/results/$(part); }
       function editProofPath(part) { return /databases/$(database)/documents/yearEndSurveys/$(surveyId)/editProofs/$(part); }
       function participationPath(uid) { return /databases/$(database)/documents/yearEndSurveys/$(surveyId)/participation/$(uid); }
-      function knownSurvey() { return surveyId == 'year-end-2026'; }
+      function knownSurvey() { return surveyId == 'year-end-2026-official'; }
       function validPartId(part) { return part in ['first', 'second', 'third']; }
       function validSaveId(id) { return id is string && id.matches('^[0-9a-f-]{36}$'); }
       function revisionReceipt(data) {
@@ -365,7 +365,8 @@ service cloud.firestore {
         || (validSurvey(request.resource.data) && (
           (resource.data.status == 'open'
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['questions'])
-            && request.resource.data.questions.size() == resource.data.questions.size())
+            && request.resource.data.questions.size() == resource.data.questions.size()
+            && getAfter(resultPath('first')).data.total == 0)
           || (request.resource.data.revision == resource.data.revision + 1
             && ((resource.data.status == 'draft' && initialized(request.resource.data))
               || (resource.data.status == 'open' && request.resource.data.status == 'open'
