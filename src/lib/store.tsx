@@ -373,7 +373,9 @@ export function AppProvider({children, pathname}: {children: ReactNode; pathname
     async addRosterMember(input) {
       admin();const name=input.name.trim(),phone=input.phone.trim(),area=input.area.trim(),birthday=input.birthday?.trim(),position=input.position?.trim();
       if(!name || name.length>30 || phone.length>30 || area.length>100 || (birthday!==undefined && !validBirthday(birthday)) || !canonicalPositions.includes(position ?? ''))throw new Error('이름, 연락처, 생일과 직책을 확인해 주세요.');
-      const id=`roster-${uid()}`;const member:Member={id,name,email:'',phone,area,role:'member',status:'active',canCreatePoll:false,joinedAt:new Date().toISOString(),isRoster:true,...(position ? {position}:{}),...(birthday ? {birthday}:{})};const profile={id,phone,area,...(birthday ? {birthday}:{})};
+      const membershipType=input.membershipType ?? 'regular';
+      if(membershipType!=='regular' && membershipType!=='nonMember')throw new Error('회원 구분을 확인해 주세요.');
+      const id=`roster-${uid()}`;const member:Member={id,name,email:'',phone,area,role:'member',status:'active',membershipType,canCreatePoll:false,joinedAt:new Date().toISOString(),isRoster:true,...(position ? {position}:{}),...(birthday ? {birthday}:{})};const profile={id,phone,area,...(birthday ? {birthday}:{})};
       if(isDemo)applyDemo({...dataRef.current,members:[...dataRef.current.members,member],profiles:[...dataRef.current.profiles,profile]});
       else {const batch=writeBatch(database());batch.set(doc(database(),'members',id),member);batch.set(doc(database(),'profiles',id),profile);await batch.commit();}
     },
@@ -382,7 +384,8 @@ export function AppProvider({children, pathname}: {children: ReactNode; pathname
       const merge=(source:Member|undefined,target:Member|undefined,sourceProfile?:AppData['profiles'][number],targetProfile?:AppData['profiles'][number])=>{
         if(!source?.isRoster || !target || target.isRoster || !target.email)throw new Error('명부와 가입 계정을 다시 확인해 주세요.');
         const birthday=source.birthday ?? sourceProfile?.birthday ?? target.birthday ?? targetProfile?.birthday;
-        const member:Member={...target,name:source.name,status:'active',isRoster:false,...(source.position && canonicalPositions.includes(source.position) ? {position:source.position}:{}),...(birthday ? {birthday}:{})};
+        const membershipType=target.role==='leader' ? 'regular' : source.membershipType ?? target.membershipType;
+        const member:Member={...target,name:source.name,status:'active',isRoster:false,...(membershipType ? {membershipType}:{}),...(source.position && canonicalPositions.includes(source.position) ? {position:source.position}:{}),...(birthday ? {birthday}:{})};
         const profile={id:userId,phone:sourceProfile?.phone || targetProfile?.phone || '',area:sourceProfile?.area || targetProfile?.area || '',...(birthday ? {birthday}:{}),...(targetProfile?.language ? {language:targetProfile.language}:{}),...(targetProfile?.theme ? {theme:targetProfile.theme}:{})};
         return {member:{...member,phone:profile.phone,area:profile.area},profile};
       };
@@ -403,9 +406,12 @@ export function AppProvider({children, pathname}: {children: ReactNode; pathname
       const actor=admin(); const current=dataRef.current.members.find(member=>member.id===id); if(!current || current.removedAt) throw new Error('멤버를 찾을 수 없어요.');
       if(id===actor.id && ((patch.role && patch.role!=='leader') || (patch.status && patch.status!=='active'))) throw new Error('본인의 관리자 권한은 해제할 수 없어요.');
       if(patch.position!==undefined && patch.position!==current.position && !canonicalPositions.includes(patch.position))throw new Error('직책은 회장, 부회장, 총무 중에서 선택해 주세요.');
-      const next={...current,...patch};
+      if(patch.membershipType!==undefined && !['regular','nonMember'].includes(patch.membershipType)) throw new Error('회원 구분을 확인해 주세요.');
+      const updates=patch.role==='leader' ? {...patch,membershipType:'regular' as const} : patch;
+      const next={...current,...updates};
       if(!['leader','treasurer','member'].includes(next.role) || !['active','pending','rejected'].includes(next.status)) throw new Error('유효한 역할과 가입 상태를 선택해 주세요.');
-      if(isDemo) applyDemo({...dataRef.current,members:replace(dataRef.current.members,next)}); else await updateDoc(doc(database(),'members',id),clean(patch));
+      if(next.role==='leader' && next.membershipType==='nonMember') throw new Error('관리자는 정회원으로 등록해 주세요.');
+      if(isDemo) applyDemo({...dataRef.current,members:replace(dataRef.current.members,next)}); else await updateDoc(doc(database(),'members',id),clean(updates));
     },
     async savePost(post,newFiles=[],editing) {
       const actor=active(); const old=dataRef.current.posts.find(item=>item.id===post.id);

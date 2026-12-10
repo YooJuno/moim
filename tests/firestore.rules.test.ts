@@ -569,6 +569,24 @@ describe.skipIf(!enabled)('Firebase access boundaries',()=>{
   });
 
 
+  it('limits membership classification to administrators and keeps administrators regular', async () => {
+    const leader = client('leader');
+    const memberRef = (db: ReturnType<typeof client>, id = 'member') => doc(db, 'members', id);
+    await assertFails(updateDoc(memberRef(client('member')), { membershipType: 'nonMember' }));
+    await assertFails(updateDoc(memberRef(leader), { membershipType: 'unknown' }));
+    await assertFails(updateDoc(memberRef(leader, 'leader'), { membershipType: 'nonMember' }));
+    await assertSucceeds(updateDoc(memberRef(leader), { membershipType: 'nonMember' }));
+    await assertSucceeds(updateDoc(memberRef(client('member')), { area: '서울 중랑구' }));
+    expect((await assertSucceeds(getDoc(memberRef(client('creator'))))).data()).toMatchObject({
+      membershipType: 'nonMember', status: 'active', role: 'member',
+    });
+    await assertFails(updateDoc(memberRef(leader), { role: 'leader' }));
+    await assertSucceeds(updateDoc(memberRef(leader), { role: 'leader', membershipType: 'regular' }));
+    await assertFails(setDoc(memberRef(client('new-signup'), 'new-signup'), {
+      ...member('new-signup', 'member', 'pending'), membershipType: 'nonMember',
+    }));
+  });
+
   it('lets only leaders add offline roster records without granting authentication permissions',async()=>{
     const record={...member('roster-test'),email:'',isRoster:true,position:'회장'};
     await assertFails(setDoc(doc(client('member'),'members',record.id),record));

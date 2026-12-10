@@ -33,6 +33,34 @@ for (const viewport of [{ name: 'desktop', width: 1440, height: 1000 }, { name: 
   test.describe(`멤버 직책 열 ${viewport.name}`, () => {
     test.use({ viewport: { width: viewport.width, height: viewport.height } });
 
+    test('회원 구분을 저장하고 비회원만 찾아볼 수 있다', async ({ page }) => {
+      const { chair, blank } = await prepareRows(page, true);
+      const search = page.getByLabel('멤버 이름 검색', { exact: true });
+      const membership = page.getByRole('combobox', { name: '회원 구분', exact: true });
+      await expect(blank.getByText('정회원', { exact: true })).toBeVisible();
+      await blank.getByRole('button', { name: '열정렬 일반 관리' }).click();
+      const dialog = page.getByRole('dialog');
+      await dialog.getByRole('combobox', { name: '회원 구분', exact: true }).selectOption('nonMember');
+      await dialog.getByRole('button', { name: '저장', exact: true }).click();
+      await expect(dialog).toHaveCount(0);
+      await expect(blank.getByText('비회원', { exact: true })).toBeVisible();
+      await membership.selectOption('nonMember');
+      await expect(blank).toBeVisible();
+      await expect(chair).toHaveCount(0);
+      await page.reload();
+      await search.fill('열정렬');
+      await membership.selectOption('nonMember');
+      await expect(blank).toBeVisible();
+      await expect(chair).toHaveCount(0);
+      await search.clear();
+      await membership.selectOption('regular');
+      const administrator = page.locator('.member-row').filter({ has: page.locator('.member-me') });
+      await expect(administrator).toBeVisible();
+      await expect(administrator.getByText('정회원', { exact: true })).toHaveCount(0);
+      await administrator.locator('.member-manage').click();
+      await expect(dialog.getByRole('combobox', { name: '회원 구분', exact: true })).toHaveCount(0);
+    });
+
     for (const administrator of [true, false]) {
       test(`${administrator ? '관리자' : '일반 멤버'}가 보는 직책 없는 행도 등록일과 동작 열을 유지한다`, async ({ page }) => {
         const { chair, blank } = await prepareRows(page, administrator);
