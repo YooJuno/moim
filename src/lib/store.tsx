@@ -27,6 +27,7 @@ import { isNativeApp } from '../native/platform';
 import { availablePollMemberIds } from '../../shared/poll-attendance';
 import { AppContext } from './app-context';
 import { activateOpenMember } from './open-membership';
+import { syncSurveyNominee } from './year-end-survey-data';
 import { BYLAWS_NOTICE_BODY_LIMIT, BYLAWS_NOTICE_ID, createBylawsNotice } from './bylaws-notice';
 
 function queueCalendarSync(batch: {set:(reference:DocumentReference<DocumentData>,data:DocumentData)=>unknown}, eventId: string, memberId: string) {
@@ -399,8 +400,14 @@ export function AppProvider({children, pathname}: {children: ReactNode; pathname
         if(!member||member.removedAt)throw new Error('이미 삭제된 멤버예요.');
         return {id:member.id,name:member.name,email:member.email,joinedAt:member.joinedAt,...(member.isRoster!==undefined?{isRoster:member.isRoster}:{}),role:'member',status:'rejected',canCreatePoll:false,removedAt,removedBy:actor.id};
       };
-      if(isDemo){const current=dataRef.current,next=build(current.members.find(member=>member.id===id));applyDemo({...current,members:replace(current.members,next),profiles:replace(current.profiles,{id,phone:'',area:''})});}
-      else await runTransaction(database(),async transaction=>{const target=doc(database(),'members',id),snapshot=await transaction.get(target);const next=build(snapshot.exists()?snapshot.data() as Member:undefined);transaction.set(target,next);transaction.set(doc(database(),'profiles',id),{id,phone:'',area:''});});
+      if(isDemo){const current=dataRef.current,next=build(current.members.find(member=>member.id===id));await syncSurveyNominee(next);applyDemo({...current,members:replace(current.members,next),profiles:replace(current.profiles,{id,phone:'',area:''})});}
+      else await runTransaction(database(),async transaction=>{
+        const target=doc(database(),'members',id),snapshot=await transaction.get(target);
+        const next=build(snapshot.exists()?snapshot.data() as Member:undefined);
+        await syncSurveyNominee(next,transaction);
+        transaction.set(target,next);
+        transaction.set(doc(database(),'profiles',id),{id,phone:'',area:''});
+      });
     },
     async updateMember(id,patch) {
       const actor=admin(); const current=dataRef.current.members.find(member=>member.id===id); if(!current || current.removedAt) throw new Error('멤버를 찾을 수 없어요.');
@@ -411,7 +418,20 @@ export function AppProvider({children, pathname}: {children: ReactNode; pathname
       const next={...current,...updates};
       if(!['leader','treasurer','member'].includes(next.role) || !['active','pending','rejected'].includes(next.status)) throw new Error('유효한 역할과 가입 상태를 선택해 주세요.');
       if(next.role==='leader' && next.membershipType==='nonMember') throw new Error('관리자는 정회원으로 등록해 주세요.');
-      if(isDemo) applyDemo({...dataRef.current,members:replace(dataRef.current.members,next)}); else await updateDoc(doc(database(),'members',id),clean(updates));
+      const affectsNominees=updates.membershipType!==undefined || updates.status!==undefined;
+      if(isDemo) {
+        if(affectsNominees) await syncSurveyNominee(next);
+        applyDemo({...dataRef.current,members:replace(dataRef.current.members,next)});
+      } else {
+        const target=doc(database(),'members',id);
+        if (!affectsNominees) await updateDoc(target,clean(updates));
+        else await runTransaction(database(),async transaction=>{
+          const saved=(await transaction.get(target)).data() as Member|undefined;
+          if(!saved || saved.removedAt)throw new Error('멤버를 찾을 수 없어요.');
+          await syncSurveyNominee({...saved,...updates},transaction);
+          transaction.update(target,clean(updates));
+        });
+      }
     },
     async savePost(post,newFiles=[],editing) {
       const actor=active(); const old=dataRef.current.posts.find(item=>item.id===post.id);

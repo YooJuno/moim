@@ -12,7 +12,7 @@ import {
   watchOwnSubmission, watchSubmittedMembers, watchYearEndSurvey,
 } from '../lib/year-end-survey-data';
 import type { BrowserBallot, SurveyReceipt } from '../lib/year-end-survey-data';
-import { MIN_SURVEY_RESULTS, sameSurveyQuestions, surveyQuestionKey } from '../lib/year-end-survey';
+import { canonicalSurveyCandidate, isSurveyNominee, MIN_SURVEY_RESULTS, rankedSurveyVotes, sameSurveyQuestions, surveyNomineeIds, surveyQuestionKey } from '../lib/year-end-survey';
 import type { SurveyQuestion, SurveyTally, YearEndSurvey as Survey } from '../lib/year-end-survey';
 import { SurveyQuestionEditor } from './SurveyQuestionEditor';
 import './year-end-survey.css';
@@ -33,7 +33,8 @@ export function YearEndSurvey() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
 
-  const eligible = canParticipate && !!userId && !!survey && Object.hasOwn(survey.candidates, userId);
+  const eligible = canParticipate && !!userId && !!survey && Object.hasOwn(survey.candidates, userId)
+    && canonicalSurveyCandidate(survey, userId) === userId;
   const live = survey?.status === 'open';
   const locked = survey?.status === 'closed';
   const responsesStarted = !!submitted?.length;
@@ -58,15 +59,15 @@ export function YearEndSurvey() {
     if (start ? previous.status !== 'draft' : !editingCurrent) return;
     setBusy(true);
     try {
-      const candidates = start ? await readSurveyCandidates(app.members) : previous.candidates;
-      if (start && !Object.keys(candidates).length) {
-        toast('참여할 멤버가 없어요.', 'error');
+      const participants = start ? await readSurveyCandidates(app.members) : null;
+      if (participants && participants.nomineeIds.length === 0) {
+        toast('후보로 등록할 정회원이 없어요.', 'error');
         return;
       }
       // Text changes keep the ballot revision so existing responses and in-progress selections still match.
       const revision = previous.status === 'open' && !changesList ? previous.revision : previous.revision + 1;
       await saveYearEndSurvey(previous, {
-        status: start ? 'open' : previous.status, revision, questions, candidates,
+        ...previous, ...participants, status: start ? 'open' : previous.status, revision, questions,
       });
       setEditing(null);
       toast(start ? '연말 설문을 열었어요.' : '질문을 저장했어요.');
@@ -92,11 +93,15 @@ export function YearEndSurvey() {
   }
 
   const candidates = Object.entries(survey?.candidates ?? {}).sort((a, b) => a[1].localeCompare(b[1], 'ko'));
+  const nomineeIds = new Set(survey ? surveyNomineeIds(survey) : []);
+  const nominees = candidates.filter(([id]) => nomineeIds.has(id));
   const testCandidates: [string, string][] = survey?.status === 'draft' && canParticipate ? app.members
-    .filter(member => member.status === 'active' && !member.removedAt && !member.isRoster)
+    .filter(isSurveyNominee)
     .map((member): [string, string] => [member.id, member.name])
     .sort((a, b) => a[1].localeCompare(b[1], 'ko')) : [];
-  const missing = submitted && candidates.filter(([id]) => !submitted.includes(id));
+  const submittedIds = new Set(survey ? submitted?.map(id => canonicalSurveyCandidate(survey, id)) : []);
+  const missing = survey && submitted && candidates.filter(([id]) =>
+    canonicalSurveyCandidate(survey, id) === id && !submittedIds.has(id));
   const ownReceipt = ownSubmission?.uid === userId ? ownSubmission?.receipt : undefined;
   const ballot = survey && live && eligible && userId && ownReceipt ? getBrowserBallot(userId, survey, ownReceipt) : null;
   const previous = ballot?.saveId === editingBallot ? ballot : null;
@@ -135,7 +140,7 @@ export function YearEndSurvey() {
           </section>
         : locked ? <p className="survey-feedback">{t('설문이 마감됐어요.')}</p>
         : eligible && userId && (ownReceipt === null || previous)
-          ? <SurveyForm key={`${userId}:${survey.revision}:${previous?.saveId ?? 'new'}`} survey={survey} candidates={candidates} userId={userId}
+          ? <SurveyForm key={`${userId}:${survey.revision}:${previous?.saveId ?? 'new'}`} survey={survey} candidates={nominees} userId={userId}
               previous={previous ?? undefined} onCancel={() => setEditingBallot(null)}
               onSubmitted={receipt => { setOwnSubmission({ uid: userId, receipt }); setEditingBallot(null); }}/>
         : ownReceipt ? <div className="survey-receipt">
@@ -183,7 +188,9 @@ function SurveyForm({ survey, candidates, userId, previous, onSubmitted, onCance
 }) {
   const { t } = useI18n();
   const toast = useToast();
-  const [choices, setChoices] = useState(() => previous?.choices ?? survey.questions.map(() => ''));
+  const [selection, setChoices] = useState(() => previous?.choices ?? survey.questions.map(() => ''));
+  const candidateNames = new Map(candidates);
+  const choices = selection.map(id => canonicalSurveyCandidate(survey, id)).map(id => candidateNames.has(id) ? id : '');
   const [picking, setPicking] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const answered = choices.filter(Boolean).length;
@@ -211,14 +218,14 @@ function SurveyForm({ survey, candidates, userId, previous, onSubmitted, onCance
   return <>
     <form onSubmit={event => void submit(event)}>
       <ol className="survey-questions">{survey.questions.map((question, index) => {
-        const selected = choices[index] ? survey.candidates[choices[index]] : undefined;
+        const selected = candidateNames.get(choices[index]);
         return <li className="survey-question" key={index}>
           <SurveyQuestionHeading question={question} index={index}/>
           <button type="button" className={`survey-choice${selected ? ' is-selected' : ''}`}
             aria-haspopup="dialog" aria-expanded={picking === index}
             aria-labelledby={`survey-title-${index} survey-choice-${index}`}
             aria-describedby={`survey-prompt-${index}`} disabled={busy} onClick={() => setPicking(index)}>
-            <span id={`survey-choice-${index}`}>{selected ?? t('멤버 선택')}</span>
+            <span id={`survey-choice-${index}`}>{selected ?? t(previous?.choices[index] ? '다시 선택' : '멤버 선택')}</span>
             {selected ? <Check size={15} aria-hidden="true"/> : <ChevronDown size={15} aria-hidden="true"/>}
           </button>
         </li>;
@@ -257,8 +264,7 @@ function SurveyResults({ survey, total }: { survey: Survey; total: number }) {
       : error ? <p role="alert">{t('집계를 불러오지 못했어요.')}</p>
       : !result ? <p role="status">{t('불러오는 중')}</p>
       : <div className="survey-results">{survey.questions.map((question, index) => {
-        const votes = Object.values(result.counts[surveyQuestionKey(index)] ?? {}).filter(vote => vote.count > 0)
-          .sort((a, b) => b.count - a.count || survey.candidates[a.id].localeCompare(survey.candidates[b.id], 'ko'));
+        const votes = rankedSurveyVotes(survey, result.counts[surveyQuestionKey(index)] ?? {});
         return <details key={index}>
           <summary>{question.title}<ChevronRight size={16} aria-hidden="true"/></summary>
           <ol>{votes.map(({ id, count }) => <li key={id}><span>{survey.candidates[id]}</span><strong>{t('{0}표', { '0': count })}</strong></li>)}</ol>

@@ -1,9 +1,11 @@
 import { arrayRemove, arrayUnion, collection, doc, getDocFromServer, getDocsFromServer, increment, onSnapshot, query, serverTimestamp, where, writeBatch } from 'firebase/firestore';
+import type { Transaction } from 'firebase/firestore';
 import { db, isDemo } from './firebase';
 import { runAppTransaction } from './transaction';
 import type { Member } from './types';
 import {
-  defaultYearEndSurvey, MIN_SURVEY_RESULTS, sameSurveyQuestions, surveyQuestionKey, YEAR_END_OFFICIAL_SURVEY_ID,
+  defaultYearEndSurvey, isSurveyNominee, MIN_SURVEY_RESULTS, sameSurveyQuestions, surveyNomineeIds, surveyQuestionKey,
+  updatedSurveyNominees, YEAR_END_OFFICIAL_SURVEY_ID,
 } from './year-end-survey';
 import type { SurveyTally, YearEndSurvey } from './year-end-survey';
 
@@ -112,13 +114,29 @@ export function watchSubmittedMembers(receive: (value: string[]) => void, fail: 
   }, fail);
 }
 
-export async function readSurveyCandidates(demoMembers: Member[]): Promise<Record<string, string>> {
+export async function readSurveyCandidates(demoMembers: Member[]) {
   const members = isDemo ? demoMembers : (await getDocsFromServer(query(
     collection(database(), 'members'), where('status', '==', 'active'),
   ))).docs.map(member => ({ ...member.data(), id: member.id }) as Member);
-  return Object.fromEntries(members
-    .filter(member => member.status === 'active' && !member.removedAt && !member.isRoster)
-    .map(member => [member.id, member.name]));
+  const participants = members.filter(member => member.status === 'active' && !member.removedAt && !member.isRoster);
+  return {
+    candidates: Object.fromEntries(participants.map(member => [member.id, member.name])),
+    nomineeIds: participants.filter(isSurveyNominee).map(member => member.id),
+  };
+}
+
+export async function syncSurveyNominee(member: Member, transaction?: Transaction) {
+  if (isDemo) {
+    const data = demoData();
+    const nomineeIds = updatedSurveyNominees(data.survey, member);
+    if (nomineeIds) saveDemo({ ...data, survey: { ...data.survey, nomineeIds } });
+    return;
+  }
+  if (!transaction) return;
+  const ref = surveyRef();
+  const current = (await transaction.get(ref)).data() as YearEndSurvey | undefined;
+  const nomineeIds = current && updatedSurveyNominees(current, member);
+  if (nomineeIds) transaction.update(ref, { nomineeIds });
 }
 
 export async function readSurveyTally(): Promise<SurveyTally> {
@@ -150,7 +168,8 @@ export async function saveYearEndSurvey(previous: YearEndSurvey, next: YearEndSu
     if (data.submitted.length) {
       throw new Error('첫 응답이 제출되어 질문을 수정할 수 없어요.');
     }
-    saveDemo({ ...data, survey: next, tally: starts ? emptyTally(next.revision) : data.tally });
+    const survey = starts ? next : { ...data.survey, questions: next.questions, revision: next.revision };
+    saveDemo({ ...data, survey, tally: starts ? emptyTally(next.revision) : data.tally });
     return;
   }
 
@@ -159,6 +178,7 @@ export async function saveYearEndSurvey(previous: YearEndSurvey, next: YearEndSu
     const saved = await transaction.get(ref);
     checkCurrent(saved.exists() ? saved.data() as YearEndSurvey : defaultYearEndSurvey);
     if (textOnly) transaction.update(ref, { questions: next.questions });
+    else if (previous.status === 'open') transaction.update(ref, { questions: next.questions, revision: next.revision });
     else transaction.set(ref, next);
     if (starts) {
       for (const part of tallyParts) transaction.set(tallyRef(part), emptyTally(next.revision));
@@ -180,7 +200,8 @@ export async function closeYearEndSurvey() {
 }
 
 export async function submitYearEndSurvey(survey: YearEndSurvey, uid: string, choices: string[], previous?: BrowserBallot): Promise<SurveyReceipt> {
-  if (survey.status !== 'open' || choices.length !== survey.questions.length || choices.some(id => !Object.hasOwn(survey.candidates, id))) {
+  const nomineeIds = new Set(surveyNomineeIds(survey));
+  if (survey.status !== 'open' || choices.length !== survey.questions.length || choices.some(id => !nomineeIds.has(id))) {
     throw new Error('각 문항의 멤버를 선택해 주세요.');
   }
   const ballot: BrowserBallot = {

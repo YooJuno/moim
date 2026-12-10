@@ -280,6 +280,8 @@ export const messagesEn: Record<string, string> = {
   '멤버': 'Members',
   '멤버 관리': 'Manage members',
   '회원 구분': 'Membership',
+  '다시 선택': 'Select again',
+  '후보로 등록할 정회원이 없어요.': 'There are no regular members to nominate.',
   '정회원': 'Regular member',
   '비회원': 'Non-member',
   '해당 회원 구분에 멤버가 없어요': 'No members in this category',

@@ -1,3 +1,5 @@
+import type { Member } from './types';
+
 export const YEAR_END_SURVEY_ID = 'year-end-2026';
 export const YEAR_END_OFFICIAL_SURVEY_ID = 'year-end-2026-official';
 export const YEAR_END_SURVEY_PATH = `/board?survey=${YEAR_END_SURVEY_ID}`;
@@ -27,12 +29,46 @@ export interface YearEndSurvey {
   revision: number;
   questions: SurveyQuestion[];
   candidates: Record<string, string>;
+  nomineeIds?: string[];
+  candidateAliases?: Record<string, string>;
 }
 
 export interface SurveyTally {
   revision: number;
   total: number;
   counts: Record<string, Record<string, { id: string; count: number }>>;
+}
+
+export function isSurveyNominee(member: Member): boolean {
+  return member.status === 'active' && !member.removedAt && !member.isRoster
+    && (member.role === 'leader' || member.membershipType !== 'nonMember');
+}
+
+export function surveyNomineeIds(survey: YearEndSurvey): string[] {
+  return survey.nomineeIds ?? Object.keys(survey.candidates);
+}
+
+export function canonicalSurveyCandidate(survey: YearEndSurvey, id: string): string {
+  return survey.candidateAliases?.[id] ?? id;
+}
+
+export function updatedSurveyNominees(survey: YearEndSurvey, member: Member): string[] | null {
+  if (survey.status !== 'open' || !Object.hasOwn(survey.candidates, member.id) || survey.candidateAliases?.[member.id]) return null;
+  const ids = surveyNomineeIds(survey);
+  const included = ids.includes(member.id);
+  if (included === isSurveyNominee(member)) return null;
+  return included ? ids.filter(id => id !== member.id) : [...ids, member.id];
+}
+
+export function rankedSurveyVotes(survey: YearEndSurvey, results: SurveyTally['counts'][string]) {
+  const nominees = new Set(surveyNomineeIds(survey));
+  const counts = new Map<string, number>();
+  for (const vote of Object.values(results)) {
+    const id = canonicalSurveyCandidate(survey, vote.id);
+    if (vote.count > 0 && nominees.has(id)) counts.set(id, (counts.get(id) ?? 0) + vote.count);
+  }
+  return [...counts].map(([id, count]) => ({ id, count }))
+    .sort((a, b) => b.count - a.count || survey.candidates[a.id].localeCompare(survey.candidates[b.id], 'ko'));
 }
 
 export const surveyQuestionKey = (index: number) => `q${index + 1}`;

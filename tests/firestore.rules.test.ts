@@ -102,9 +102,9 @@ describe.skipIf(!enabled)('Firebase access boundaries',()=>{
     const candidates = { leader: '회장', member: '멤버', creator: '신규', pending: '대기' };
     // Exercise the largest allowed ballot and an edit with a stale concurrent ballot.
     const questions = Array.from({length: 12}, (_, index) => ({ title: `질문 ${index + 1}`, prompt: '누구인가요?' }));
-    const survey = { status: 'open', revision: 1, candidates, questions };
+    const survey = { status: 'open', revision: 1, candidates, nomineeIds: Object.keys(candidates), questions };
     const nonAdmins = ['member', 'creator', 'treasurer', 'pending'].map(client);
-    const draft = { ...survey, status: 'draft', candidates: {} };
+    const draft = { ...survey, status: 'draft', candidates: {}, nomineeIds: [] };
     for (const db of nonAdmins) await assertFails(setDoc(doc(db, path), draft));
     const publish = writeBatch(leader);
     publish.set(doc(leader, path), survey);
@@ -153,6 +153,10 @@ describe.skipIf(!enabled)('Firebase access boundaries',()=>{
     await assertFails(setDoc(doc(voter, path, 'participation/member'), { submitted: true }));
     await assertFails(submit(voter, 'member', changes('creator'), 1));
     await assertFails(submit(voter, 'member', changes('not-a-candidate')));
+    await assertFails(updateDoc(doc(voter, path), { nomineeIds: ['leader', 'member', 'creator'] }));
+    await assertFails(updateDoc(doc(leader, path), { nomineeIds: ['leader', 'not-a-candidate'] }));
+    await assertSucceeds(updateDoc(doc(leader, path), { nomineeIds: ['leader', 'member', 'creator'] }));
+    await assertFails(submit(voter, 'member', changes('pending')));
     await assertFails(submit(voter, 'member', changes('creator', 11)));
     await assertFails(submit(voter, 'member', changes('creator'), 2, true));
     await assertFails(submit(client('pending'), 'pending', changes('creator')));
@@ -177,6 +181,7 @@ describe.skipIf(!enabled)('Firebase access boundaries',()=>{
     await assertFails(revise(voter, 'member', editTokens, 'creator', 'member', false));
     await assertFails(revise(voter, 'creator', editTokens, 'creator', 'member'));
     await assertFails(revise(newcomer, 'creator', editTokens, 'creator', 'member'));
+    await assertSucceeds(updateDoc(doc(leader, path), { nomineeIds: ['leader', 'member'] }));
     await assertSucceeds(revise(voter, 'member', editTokens, 'creator', 'member'));
     await assertFails(getDoc(doc(leader, path, 'editProofs/first')));
     await assertFails(getDoc(doc(voter, path, 'editProofs/first')));

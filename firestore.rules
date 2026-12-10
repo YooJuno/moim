@@ -345,31 +345,43 @@ service cloud.firestore {
         return get(path).data.counts != getAfter(path).data.counts;
       }
       function validQuestion(question) {
-        return question is map && question.keys().hasOnly(['title', 'prompt'])
-          && question.title is string && question.title.size() > 0 && question.title.size() <= 40
-          && question.prompt is string && question.prompt.size() > 0 && question.prompt.size() <= 200;
+        let title = question.title;
+        let prompt = question.prompt;
+        return question.keys().hasOnly(['title', 'prompt'])
+          && title is string && title.size() > 0 && title.size() <= 40
+          && prompt is string && prompt.size() > 0 && prompt.size() <= 200;
+      }
+      function nominees(survey) { return survey.get('nomineeIds', survey.candidates.keys()); }
+      function validNominees(survey) {
+        return !('nomineeIds' in survey) || validNomineeList(survey.nomineeIds, survey.candidates);
+      }
+      function validNomineeList(allowed, candidates) {
+        return allowed is list && candidates.keys().hasAll(allowed)
+          && allowed.size() == allowed.toSet().size();
       }
       function validSurvey(survey) {
         let questions = survey.questions;
-        return survey.keys().hasOnly(['status', 'revision', 'questions', 'candidates'])
+        let count = questions.size();
+        return survey.keys().hasOnly(['status', 'revision', 'questions', 'candidates', 'nomineeIds', 'candidateAliases'])
           && survey.status in ['draft', 'open', 'closed'] && survey.revision is int
-          && survey.candidates is map && questions is list && questions.size() in [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+          && survey.candidates is map && validNominees(survey) && survey.get('candidateAliases', {}) is map
+          && questions is list && count in [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
           && validQuestion(questions[0])
-          && (questions.size() < 2 || validQuestion(questions[1]))
-          && (questions.size() < 3 || validQuestion(questions[2]))
-          && (questions.size() < 4 || validQuestion(questions[3]))
-          && (questions.size() < 5 || validQuestion(questions[4]))
-          && (questions.size() < 6 || validQuestion(questions[5]))
-          && (questions.size() < 7 || validQuestion(questions[6]))
-          && (questions.size() < 8 || validQuestion(questions[7]))
-          && (questions.size() < 9 || validQuestion(questions[8]))
-          && (questions.size() < 10 || validQuestion(questions[9]))
-          && (questions.size() < 11 || validQuestion(questions[10]))
-          && (questions.size() < 12 || validQuestion(questions[11]));
+          && (count < 2 || validQuestion(questions[1]))
+          && (count < 3 || validQuestion(questions[2]))
+          && (count < 4 || validQuestion(questions[3]))
+          && (count < 5 || validQuestion(questions[4]))
+          && (count < 6 || validQuestion(questions[5]))
+          && (count < 7 || validQuestion(questions[6]))
+          && (count < 8 || validQuestion(questions[7]))
+          && (count < 9 || validQuestion(questions[8]))
+          && (count < 10 || validQuestion(questions[9]))
+          && (count < 11 || validQuestion(questions[10]))
+          && (count < 12 || validQuestion(questions[11]));
       }
       function initialized(survey) {
         return survey.status == 'draft' ? survey.candidates.size() == 0
-          : survey.status == 'open' && survey.candidates.size() > 0
+          : survey.status == 'open' && nominees(survey).size() > 0
             && emptyResult('first', survey.revision) && emptyResult('second', survey.revision)
             && emptyResult('third', survey.revision);
       }
@@ -381,7 +393,8 @@ service cloud.firestore {
         return getAfter(path).data.total == get(path).data.total + 1;
       }
       function eligible(survey) {
-        return active() && survey.status == 'open' && request.auth.uid in survey.candidates;
+        return active() && survey.status == 'open' && request.auth.uid in survey.candidates
+          && !(request.auth.uid in survey.get('candidateAliases', {}));
       }
 
       allow get: if knownSurvey() && readable();
@@ -390,6 +403,9 @@ service cloud.firestore {
       allow update: if knownSurvey() && admin() && (
         (resource.data.status == 'open' && request.resource.data.status == 'closed'
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']))
+        || (resource.data.status == 'open'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['nomineeIds'])
+          && 'nomineeIds' in request.resource.data && validNominees(request.resource.data))
         || (validSurvey(request.resource.data) && (
           (resource.data.status == 'open'
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['questions'])
@@ -398,7 +414,7 @@ service cloud.firestore {
           || (request.resource.data.revision == resource.data.revision + 1
             && ((resource.data.status == 'draft' && initialized(request.resource.data))
               || (resource.data.status == 'open' && request.resource.data.status == 'open'
-                && request.resource.data.candidates == resource.data.candidates
+                && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['questions', 'revision'])
                 && getAfter(resultPath('first')).data.total == 0))))));
 
       match /participation/{uid} {
@@ -428,12 +444,12 @@ service cloud.firestore {
       match /results/{resultId} {
         // Per-candidate buckets contain unlinkable random tokens. A fresh receipt and one token per
         // question must commit together. No tally can be read until voting is irrevocably closed.
-        function addsOneVote(before, after, candidates) {
+        function addsOneVote(before, after, allowed) {
           let added = after.values().removeAll(before.values());
           let vote = added[0];
           let previous = before.get(vote.id, {'tokens': []}).tokens;
           let marker = vote.tokens[previous.size()];
-          return added.size() == 1 && vote.keys().hasOnly(['id', 'tokens']) && vote.id in candidates
+          return added.size() == 1 && vote.keys().hasOnly(['id', 'tokens']) && vote.id in allowed
             && after.diff(before).affectedKeys() == [vote.id].toSet() && after[vote.id] == vote
             && marker is string && marker.matches('^[0-9a-f-]{36}$') && !(marker in previous)
             && vote.tokens == previous.concat([marker]);
@@ -441,12 +457,12 @@ service cloud.firestore {
         function validCounts(before, after, survey, offset, keys) {
           let size = survey.questions.size();
           let count = size <= offset ? 0 : size >= offset + 4 ? 4 : size - offset;
-          let candidates = survey.candidates;
+          let allowed = nominees(survey);
           return after.size() == count
-            && (count < 1 || addsOneVote(before.get(keys[0], {}), after[keys[0]], candidates))
-            && (count < 2 || addsOneVote(before.get(keys[1], {}), after[keys[1]], candidates))
-            && (count < 3 || addsOneVote(before.get(keys[2], {}), after[keys[2]], candidates))
-            && (count < 4 || addsOneVote(before.get(keys[3], {}), after[keys[3]], candidates));
+            && (count < 1 || addsOneVote(before.get(keys[0], {}), after[keys[0]], allowed))
+            && (count < 2 || addsOneVote(before.get(keys[1], {}), after[keys[1]], allowed))
+            && (count < 3 || addsOneVote(before.get(keys[2], {}), after[keys[2]], allowed))
+            && (count < 4 || addsOneVote(before.get(keys[3], {}), after[keys[3]], allowed));
         }
         function validPart(survey) {
           let before = resource.data.counts;
@@ -462,23 +478,25 @@ service cloud.firestore {
             && request.resource.data.total == resource.data.total + 1
             && validPart(survey);
         }
-        function movedVote(before, after, move, candidates) {
+        function movedVote(before, after, move, original, allowed) {
           let from = before[move.from].tokens;
           let to = before.get(move.to, {'tokens': []}).tokens;
           let token = move.token;
           return move.keys().hasOnly(['from', 'to', 'token'])
-            && move.from in candidates && move.to in candidates && move.from != move.to
+            && move.from in original && move.to in allowed && move.from != move.to
             && validSaveId(token) && token in from && !(token in to)
             && after.diff(before).affectedKeys() == [move.from, move.to].toSet()
             && after[move.from] == {'id': move.from, 'tokens': from.removeAll([token])}
             && after[move.to] == {'id': move.to, 'tokens': to.concat([token])};
         }
-        function validMoves(before, after, moves, candidates, keys) {
+        function validMoves(before, after, moves, survey, keys) {
+          let allowed = nominees(survey);
+          let original = survey.candidates;
           return moves.keys().hasOnly(keys) && after.diff(before).affectedKeys() == moves.keys().toSet()
-            && (!(keys[0] in moves) || movedVote(before[keys[0]], after[keys[0]], moves[keys[0]], candidates))
-            && (!(keys[1] in moves) || movedVote(before[keys[1]], after[keys[1]], moves[keys[1]], candidates))
-            && (!(keys[2] in moves) || movedVote(before[keys[2]], after[keys[2]], moves[keys[2]], candidates))
-            && (!(keys[3] in moves) || movedVote(before[keys[3]], after[keys[3]], moves[keys[3]], candidates));
+            && (!(keys[0] in moves) || movedVote(before[keys[0]], after[keys[0]], moves[keys[0]], original, allowed))
+            && (!(keys[1] in moves) || movedVote(before[keys[1]], after[keys[1]], moves[keys[1]], original, allowed))
+            && (!(keys[2] in moves) || movedVote(before[keys[2]], after[keys[2]], moves[keys[2]], original, allowed))
+            && (!(keys[3] in moves) || movedVote(before[keys[3]], after[keys[3]], moves[keys[3]], original, allowed));
         }
         function validEdit(survey, receipt) {
           let proof = getAfter(editProofPath(resultId)).data;
@@ -486,7 +504,7 @@ service cloud.firestore {
             : resultId == 'second' ? ['q5', 'q6', 'q7', 'q8'] : ['q9', 'q10', 'q11', 'q12'];
           return eligible(survey) && receiptAdvanced(receipt) && proof.at == request.time
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['counts'])
-            && validMoves(resource.data.counts, request.resource.data.counts, proof.moves, survey.candidates, keys);
+            && validMoves(resource.data.counts, request.resource.data.counts, proof.moves, survey, keys);
         }
         allow get: if knownSurvey() && validPartId(resultId) && admin()
           && get(surveyPath()).data.status == 'closed' && resource.data.total >= 3;
