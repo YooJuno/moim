@@ -60,12 +60,17 @@ describe.skipIf(!enabled)('Firebase access boundaries',()=>{
     // Exercise the largest allowed ballot and an edit with a stale concurrent ballot.
     const questions = Array.from({length: 12}, (_, index) => ({ title: `질문 ${index + 1}`, prompt: '누구인가요?' }));
     const survey = { status: 'open', revision: 1, candidates, questions };
+    const nonAdmins = ['member', 'creator', 'treasurer', 'pending'].map(client);
+    const draft = { ...survey, status: 'draft', candidates: {} };
+    for (const db of nonAdmins) await assertFails(setDoc(doc(db, path), draft));
     const publish = writeBatch(leader);
     publish.set(doc(leader, path), survey);
     const parts = ['first', 'second', 'third'];
     for (const part of parts) publish.set(doc(leader, path, 'results', part), { revision: 1, total: 0, counts: {} });
     await assertSucceeds(publish.commit());
-    await assertSucceeds(updateDoc(doc(leader, path), { revision: 2, questions }));
+    const edited = [{ ...questions[0], title: '수정한 질문' }, ...questions.slice(1)];
+    for (const db of nonAdmins) await assertFails(updateDoc(doc(db, path), { revision: 2, questions: edited }));
+    await assertSucceeds(updateDoc(doc(client('leader2'), path), { revision: 2, questions: edited }));
     const changes = (id: string, total = 12) => Object.fromEntries(Array.from({length: total}, (_, index) =>
       [`q${index + 1}`, { [id]: { id, tokens: arrayUnion(randomUUID()) } }]));
     function submit(db: ReturnType<typeof client>, uid: string, counts: object, revision = 2, omitLast = false) {

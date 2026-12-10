@@ -1,5 +1,6 @@
-import { arrayUnion, collection, doc, getDocFromServer, increment, onSnapshot, updateDoc, writeBatch } from 'firebase/firestore';
+import { arrayUnion, collection, doc, getDocFromServer, getDocsFromServer, increment, onSnapshot, query, updateDoc, where, writeBatch } from 'firebase/firestore';
 import { db, isDemo } from './firebase';
+import type { Member } from './types';
 import {
   defaultYearEndSurvey, MIN_SURVEY_RESULTS, surveyQuestionKey, YEAR_END_SURVEY_ID,
 } from './year-end-survey';
@@ -60,8 +61,10 @@ export function watchYearEndSurvey(receive: (value: YearEndSurvey) => void, fail
 export function watchOwnSubmission(uid: string, receive: (value: boolean) => void, fail: () => void) {
   if (isDemo) return listenDemo(data => data.submitted.includes(uid), receive, fail);
   return onSnapshot(participationRef(uid), { includeMetadataChanges: true }, snapshot => {
-    // Local writes can appear in a snapshot before the rules have accepted them.
-    if (!snapshot.metadata.hasPendingWrites) receive(snapshot.exists());
+    // A missing receipt in the local cache does not prove the member has not submitted.
+    if (!snapshot.metadata.hasPendingWrites && (!snapshot.metadata.fromCache || snapshot.exists())) {
+      receive(snapshot.exists());
+    }
   }, fail);
 }
 
@@ -70,6 +73,15 @@ export function watchSubmittedMembers(receive: (value: string[]) => void, fail: 
   return onSnapshot(collection(surveyRef(), 'participation'), { includeMetadataChanges: true }, snapshot => {
     receive(snapshot.docs.filter(item => !item.metadata.hasPendingWrites).map(item => item.id));
   }, fail);
+}
+
+export async function readSurveyCandidates(demoMembers: Member[]): Promise<Record<string, string>> {
+  const members = isDemo ? demoMembers : (await getDocsFromServer(query(
+    collection(database(), 'members'), where('status', '==', 'active'),
+  ))).docs.map(member => ({ ...member.data(), id: member.id }) as Member);
+  return Object.fromEntries(members
+    .filter(member => member.status === 'active' && !member.removedAt && !member.isRoster)
+    .map(member => [member.id, member.name]));
 }
 
 export async function readSurveyTally(): Promise<SurveyTally> {

@@ -13,7 +13,9 @@ test('Board notice opens an editable survey, locked after a single anonymous sub
   const preview = page.getByRole('region', { name: '설문 질문' });
   await expect(preview.locator('.survey-question')).toHaveCount(6);
   await expect(preview).toContainText('슛보다 말이 먼저 나가고, 득점보다 입담으로 상대를 압도하는 사람은?');
-  await page.getByRole('button', { name: '질문 편집', exact: true }).click();
+  const manage = page.getByRole('button', { name: '설문 관리', exact: true });
+  await manage.click();
+  await page.getByRole('menuitem', { name: '질문 편집', exact: true }).click();
   const editor = page.getByRole('dialog', { name: '질문 편집' });
   await editor.getByRole('group', { name: '질문 1', exact: true }).getByLabel('제목').fill('성장왕 2026');
   await editor.getByRole('button', { name: '질문 2 삭제', exact: true }).click();
@@ -27,25 +29,34 @@ test('Board notice opens an editable survey, locked after a single anonymous sub
   await expect(preview).toContainText('팀워크상');
   await page.getByRole('button', { name: '설문 시작', exact: true }).click();
 
-  const selects = page.locator('.survey-question select');
-  await expect(selects).toHaveCount(6);
+  const choices = page.locator('.survey-choice');
+  await expect(choices).toHaveCount(6);
   await expect(page.getByRole('button', { name: '제출', exact: true })).toBeDisabled();
   const missing = page.getByRole('region', { name: '미응답자' });
+  await missing.locator('summary').click();
   await expect(missing.getByText('김민서', { exact: true })).toBeVisible();
-  for (const select of await selects.all()) await select.selectOption({ label: '이준호' });
+  for (const choice of await choices.all()) {
+    await choice.click();
+    const picker = page.locator('.survey-picker');
+    await picker.getByRole('button', { name: '이준호', exact: true }).click();
+    await expect(choice).toContainText('이준호');
+  }
   await page.getByRole('button', { name: '제출', exact: true }).click();
   await expect(page.getByText('응답을 제출했어요.', { exact: true })).toBeVisible();
   await expect(missing.getByText('김민서', { exact: true })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: '질문 편집', exact: true })).toHaveCount(0);
+  await manage.click();
+  await expect(page.getByRole('menuitem', { name: '질문 편집', exact: true })).toHaveCount(0);
   await expect(page.getByRole('region', { name: '설문 결과' })).toHaveCount(0);
   await page.reload();
   await expect(page.getByText('응답을 제출했어요.', { exact: true })).toBeVisible();
 
-  await page.getByRole('button', { name: '설문 공유', exact: true }).click();
+  await manage.click();
+  await page.getByRole('menuitem', { name: '설문 공유', exact: true }).click();
   const share = page.getByRole('dialog', { name: '설문 공유', exact: true });
   await expect(share.getByRole('textbox', { name: '공유 링크' })).toHaveValue(new URL(surveyPath, page.url()).href);
   await share.getByRole('button', { name: '닫기', exact: true }).first().click();
-  await page.getByRole('button', { name: '설문 마감', exact: true }).click();
+  await manage.click();
+  await page.getByRole('menuitem', { name: '설문 마감', exact: true }).click();
   await page.getByRole('dialog', { name: '설문을 마감할까요?' }).getByRole('button', { name: '마감', exact: true }).click();
   await expect(page.getByRole('region', { name: '설문 결과' })).toContainText('응답이 3명 이상일 때');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

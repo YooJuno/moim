@@ -7,6 +7,7 @@ export const messagesEn: Record<string, string> = {
   '설문 시작': 'Open survey',
   '설문 마감': 'Close survey',
   '설문 공유': 'Share survey',
+  '설문 관리': 'Survey management',
   '설문 질문': 'Survey questions',
   '질문 편집': 'Edit questions',
   '질문 추가': 'Add a question',

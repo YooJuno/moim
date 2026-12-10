@@ -1,7 +1,7 @@
 import { useI18n } from "../lib/preferences";
 import { ListMore, useListLimit } from '../components/ListMore';
 import { useDraftClose } from '../components/useDraftClose';
-import { lazy, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ArrowRight, Camera, ClipboardList, FileText, Heart, ImagePlus, MessageCircle, Megaphone, MoreHorizontal, Paperclip, Pencil, Pin, Plus, Search, Send, Trash2, X } from 'lucide-react';
 import { useApp } from '../lib/store';
@@ -12,19 +12,13 @@ import { attachmentSize, PostAttachments } from '../components/PostAttachments';
 import { MAX_POST_FILES, validatePostFiles } from '../lib/attachments';
 import { MAX_POST_PHOTOS, validatePhotoFile } from '../lib/image-upload';
 import { BYLAWS_NOTICE_BODY_LIMIT, BYLAWS_NOTICE_ID } from '../lib/bylaws-notice';
-import { YEAR_END_NOTICE_START, YEAR_END_SURVEY_ID, YEAR_END_SURVEY_PATH } from '../lib/year-end-survey';
+import { YEAR_END_NOTICE_START, YEAR_END_SURVEY_PATH } from '../lib/year-end-survey';
 import './community.css';
-const YearEndSurvey = lazy(() => import('./YearEndSurvey').then(module => ({ default: module.YearEndSurvey })));
 const categoryIcons = { notice: Megaphone, chat: MessageCircle, info: MessageCircle, gallery: Camera };
 const categories: Category[] = ['notice', 'chat', 'gallery'];
 // Keep existing posts and links readable after retiring the info board.
 const boardCategory = (category: string | null) => category === 'info' ? 'chat' : category;
 export function Board() {
-    const [params] = useSearchParams();
-    return params.get('survey') === YEAR_END_SURVEY_ID ? <YearEndSurvey/> : <BoardPosts/>;
-}
-
-function BoardPosts() {
     const { t } = useI18n();
     const app = useApp();
     const [params, setParams] = useSearchParams();

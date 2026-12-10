@@ -704,7 +704,7 @@ test('the anonymous year-end notice records participation and reveals totals onl
     const batch = writeBatch(db);
     batch.update(doc(db, 'profiles', leaderId), { language: 'ko' });
     for (const { id, email, name } of records) {
-      batch.set(doc(db, 'members', id), { id, name, email, role: 'member', status: 'active', canCreatePoll: false, joinedAt: new Date().toISOString() });
+      batch.set(doc(db, 'members', id), { id, name, email, role: 'member', status: 'active', canCreatePoll: true, joinedAt: new Date().toISOString() });
       batch.set(doc(db, 'profiles', id), { id, phone: '010-1234-5678', area: '서울', birthday: '02-20' });
     }
     await batch.commit();
@@ -716,14 +716,19 @@ test('the anonymous year-end notice records participation and reveals totals onl
   const awaiting = page.getByRole('region', { name: '미응답자' });
 
   async function answer(voter: Page, candidate: string) {
-    const choices = voter.locator('.survey-question select');
+    const choices = voter.locator('.survey-choice');
     await expect(choices).toHaveCount(6);
-    for (const select of await choices.all()) await select.selectOption({ label: candidate });
+    for (const choice of await choices.all()) {
+      await choice.click();
+      await voter.locator('.survey-picker').getByRole('button', { name: candidate, exact: true }).click();
+    }
     await voter.getByRole('button', { name: '제출', exact: true }).click();
     await expect(voter.getByText('응답을 제출했어요.', { exact: true })).toBeVisible();
   }
-  await answer(page, records[0].name);
-  expect(await page.getByRole('region', { name: '설문 결과' }).count()).toBe(0);
+  const manage = page.getByRole('button', { name: '설문 관리', exact: true });
+  await manage.click();
+  await expect(page.getByRole('menuitem', { name: '질문 편집', exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
 
   for (const record of records) {
     const context = await browser.newContext();
@@ -731,6 +736,8 @@ test('the anonymous year-end notice records participation and reveals totals onl
       const voter = await context.newPage();
       await login(voter, record.email);
       await voter.goto(path);
+      await expect(voter.getByRole('heading', { name: '2026 연말 설문', exact: true })).toBeVisible();
+      await expect(voter.getByRole('button', { name: '설문 관리', exact: true })).toHaveCount(0);
       await answer(voter, records[0].name);
       await expect(voter.getByRole('region', { name: '미응답자' })).toHaveCount(0);
       await expect(awaiting.getByText(record.name, { exact: true })).toHaveCount(0);
@@ -740,10 +747,23 @@ test('the anonymous year-end notice records participation and reveals totals onl
       await context.close();
     }
   }
-  await page.getByRole('button', { name: '설문 마감', exact: true }).click();
+  await answer(page, records[0].name);
+  await expect(page.getByRole('region', { name: '설문 결과' })).toHaveCount(0);
+  await manage.click();
+  await page.getByRole('menuitem', { name: '설문 마감', exact: true }).click();
   await page.getByRole('dialog', { name: '설문을 마감할까요?' }).getByRole('button', { name: '마감', exact: true }).click();
   const result = page.getByRole('region', { name: '설문 결과' });
   await result.getByText('성장왕', { exact: true }).click();
   await expect(result.locator('details[open]')).toContainText(records[0].name);
   await expect(result.locator('details[open]')).toContainText('3표');
+  const context = await browser.newContext();
+  try {
+    const voter = await context.newPage();
+    await login(voter, records[0].email);
+    await voter.goto(path);
+    await expect(voter.getByText('설문이 마감됐어요.', { exact: true })).toBeVisible();
+    await expect(voter.getByRole('region', { name: '설문 결과' })).toHaveCount(0);
+  } finally {
+    await context.close();
+  }
 });

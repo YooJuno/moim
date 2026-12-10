@@ -5,6 +5,12 @@ export const YEAR_END_NOTICE_END = Date.parse('2026-12-13T00:00:00+09:00');
 export const MAX_SURVEY_QUESTIONS = 12;
 export const MIN_SURVEY_RESULTS = 3;
 
+export function isYearEndSurveyRoute(pathname: string, search: string): boolean {
+  if (pathname !== '/board') return false;
+  const params = new URLSearchParams(search);
+  return !params.has('post') && params.getAll('survey').length === 1 && params.get('survey') === YEAR_END_SURVEY_ID;
+}
+
 export interface SurveyQuestion {
   title: string;
   prompt: string;

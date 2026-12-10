@@ -66,12 +66,13 @@ const sectionCollections = {
 } as const;
 type SectionCollection = (typeof sectionCollections)[keyof typeof sectionCollections][number];
 const allSectionCollections = [...new Set(Object.values(sectionCollections).flat())];
-function collectionsFor(pathname: string | undefined): readonly SectionCollection[] {
+function collectionsFor(pathname: string | null | undefined): readonly SectionCollection[] {
   if (pathname === undefined) return allSectionCollections;
+  if (pathname === null) return [];
   return sectionCollections[pathname.replace(/\/+$/, '').toLowerCase() as keyof typeof sectionCollections] ?? [];
 }
 
-export function AppProvider({children, pathname}: {children: ReactNode; pathname?: string}) {
+export function AppProvider({children, pathname}: {children: ReactNode; pathname?: string | null}) {
   const [data,setData] = useState<AppData>(initialData);
   const dataRef = useRef(data); dataRef.current = data;
   const [loading,setLoading] = useState(!isDemo && !configurationError);

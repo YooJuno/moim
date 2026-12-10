@@ -1,15 +1,16 @@
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { Check, ChevronLeft, ChevronRight, ClipboardList, LockKeyhole, Pencil, Play, Plus, Save, Share2, Square, Trash2, Users } from 'lucide-react';
+import { Check, ChevronDown, ChevronLeft, ChevronRight, ClipboardList, LockKeyhole, Pencil, Play, Plus, Save, Share2, Square, Trash2 } from 'lucide-react';
+import { ActionMenu } from '../components/ActionMenu';
 import { InviteShare } from '../components/InviteShare';
-import { Badge, Button, Field, IconButton, Modal, PageHeader, useToast } from '../components/ui';
+import { Button, Field, IconButton, Modal, useToast } from '../components/ui';
 import { useDraftClose } from '../components/useDraftClose';
 import { useI18n } from '../lib/preferences';
 import { useApp } from '../lib/store';
 import { uid } from '../lib/utils';
 import {
-  closeYearEndSurvey, readSurveyTally, saveYearEndSurvey, submitYearEndSurvey,
+  closeYearEndSurvey, readSurveyCandidates, readSurveyTally, saveYearEndSurvey, submitYearEndSurvey,
   watchOwnSubmission, watchSubmittedMembers, watchYearEndSurvey,
 } from '../lib/year-end-survey-data';
 import { MAX_SURVEY_QUESTIONS, MIN_SURVEY_RESULTS, surveyQuestionKey } from '../lib/year-end-survey';
@@ -21,6 +22,7 @@ export function YearEndSurvey() {
   const app = useApp();
   const toast = useToast();
   const userId = app.user?.id;
+  const canParticipate = app.canParticipate;
   const [survey, setSurvey] = useState<Survey | null>(null);
   const [submitted, setSubmitted] = useState<string[] | null>(null);
   const [ownSubmission, setOwnSubmission] = useState<{ uid: string; submitted: boolean } | null>(null);
@@ -30,7 +32,7 @@ export function YearEndSurvey() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
 
-  const eligible = app.canParticipate && !!userId && !!survey && Object.hasOwn(survey.candidates, userId);
+  const eligible = canParticipate && !!userId && !!survey && Object.hasOwn(survey.candidates, userId);
   const live = survey?.status === 'open';
   const locked = survey?.status === 'closed';
   const canEdit = !!survey && app.isAdmin && (survey.status === 'draft' || (live && submitted?.length === 0));
@@ -42,21 +44,20 @@ export function YearEndSurvey() {
     return watchSubmittedMembers(setSubmitted, () => setError(true));
   }, [viewingParticipation]);
   useEffect(() => {
-    if (!userId || !eligible) return;
+    if (!userId || !canParticipate) return;
     return watchOwnSubmission(userId, submitted => setOwnSubmission({ uid: userId, submitted }), () => setError(true));
-  }, [eligible, userId]);
+  }, [canParticipate, userId]);
 
   async function save(questions: SurveyQuestion[], start = false) {
-    if (!survey || busy) return;
-    const candidates = start ? Object.fromEntries(app.members
-      .filter(member => member.status === 'active' && !member.removedAt && !member.isRoster)
-      .map(member => [member.id, member.name])) : survey.candidates;
-    if (start && !Object.keys(candidates).length) {
-      toast('참여할 멤버가 없어요.', 'error');
-      return;
-    }
+    if (!canEdit || !survey || busy) return;
+    if (start ? survey.status !== 'draft' : editing?.revision !== survey.revision) return;
     setBusy(true);
     try {
+      const candidates = start ? await readSurveyCandidates(app.members) : survey.candidates;
+      if (start && !Object.keys(candidates).length) {
+        toast('참여할 멤버가 없어요.', 'error');
+        return;
+      }
       await saveYearEndSurvey(survey, {
         status: start ? 'open' : survey.status, revision: survey.revision + 1, questions, candidates,
       });
@@ -86,43 +87,48 @@ export function YearEndSurvey() {
   const candidates = Object.entries(survey?.candidates ?? {}).sort((a, b) => a[1].localeCompare(b[1], 'ko'));
   const missing = submitted && candidates.filter(([id]) => !submitted.includes(id));
   const personalStatus = ownSubmission?.uid === userId ? ownSubmission?.submitted : undefined;
+  const share = { label: t('설문 공유'), icon: Share2, onSelect: () => setSharing(true) };
+  const actions = !error && app.isAdmin && survey ? [
+    ...(canEdit ? [{ label: t('질문 편집'), icon: Pencil, onSelect: () => setEditing(survey) }] : []),
+    ...(live ? [share, { label: t('설문 마감'), icon: Square, danger: true, onSelect: () => setClosing(true) }] : []),
+  ] : [];
 
-  return <div className="page board-page survey-page">
-    <PageHeader title={t('2026 연말 설문')} action={<Link to="/board?category=notice" className="survey-back">
-      <ChevronLeft size={17} aria-hidden="true"/>{t('공지사항')}
-    </Link>}/>
-
-    {error && <p className="survey-feedback" role="alert">{t('설문을 불러오지 못했어요. 새로고침해 주세요.')}</p>}
-    {!error && !survey && <p className="survey-feedback" role="status">{t('불러오는 중')}</p>}
-    {!error && survey && <>
-      <div className="survey-toolbar">
-        <div><Badge tone="blue"><LockKeyhole size={12} aria-hidden="true"/>{t('익명 설문')}</Badge>
-          <Badge tone={live ? 'green' : 'gray'}>{t(live ? '진행 중' : locked ? '마감' : app.isAdmin ? '초안' : '시작 전')}</Badge></div>
+  return <div className="page survey-page">
+    <Link to="/board?category=notice" className="survey-back"><ChevronLeft size={17} aria-hidden="true"/>{t('공지사항')}</Link>
+    <article className="card survey-paper" aria-labelledby="year-end-title">
+      <header className="survey-title-row">
         <div>
-          {canEdit && <IconButton label={t('질문 편집')} icon={Pencil} disabled={busy} onClick={() => setEditing(survey)}/>}
-          {live && app.canParticipate && <IconButton label={t('설문 공유')} icon={Share2} onClick={() => setSharing(true)}/>}
-          {app.isAdmin && survey.status === 'draft' && <Button size="sm" icon={Play} loading={busy} onClick={() => void save(survey.questions, true)}>{t('설문 시작')}</Button>}
-          {app.isAdmin && live && <IconButton label={t('설문 마감')} icon={Square} disabled={busy} onClick={() => setClosing(true)}/>}
+          <h1 id="year-end-title">{t('2026 연말 설문')}</h1>
+          <p><LockKeyhole size={13} aria-hidden="true"/>{t('익명 설문')}
+            {app.isAdmin && survey?.status === 'draft' && <span>· {t('초안')}</span>}</p>
         </div>
-      </div>
-
-      {app.isAdmin && survey.status === 'draft' && <section className="card survey-questions" aria-label={t('설문 질문')}>
-        {survey.questions.map((question, index) => <div className="survey-question" key={index}><strong>{question.title}</strong><p>{question.prompt}</p></div>)}
-      </section>}
-      {!app.isAdmin && survey.status === 'draft' && <p className="survey-feedback">{t('아직 설문 시작 전이에요.')}</p>}
-
-      {live && (personalStatus === true ? <p className="survey-feedback survey-success"><Check size={19}/>{t('응답을 제출했어요.')}</p>
+        {actions.length > 0 ? <ActionMenu label={t('설문 관리')} actions={actions} disabled={busy}/>
+          : live && canParticipate && <IconButton label={share.label} icon={Share2} onClick={share.onSelect}/>}
+      </header>
+      {error ? <p className="survey-feedback" role="alert">{t('설문을 불러오지 못했어요. 새로고침해 주세요.')}</p>
+        : !survey ? <p className="survey-feedback" role="status">{t('불러오는 중')}</p>
+        : survey.status === 'draft' ? app.isAdmin ? <section aria-label={t('설문 질문')}>
+            <ol className="survey-questions">{survey.questions.map((question, index) => <li className="survey-question" key={index}>
+              <SurveyQuestionHeading question={question} index={index}/>
+            </li>)}</ol>
+            <div className="survey-submit"><Button icon={Play} loading={busy} onClick={() => void save(survey.questions, true)}>{t('설문 시작')}</Button></div>
+          </section> : <p className="survey-feedback">{t('아직 설문 시작 전이에요.')}</p>
+        : locked ? <p className="survey-feedback">{t('설문이 마감됐어요.')}</p>
+        : personalStatus === true ? <p className="survey-feedback survey-success" role="status"><Check size={19} aria-hidden="true"/>{t('응답을 제출했어요.')}</p>
         : eligible && personalStatus === false && userId
           ? <SurveyForm key={`${userId}:${survey.revision}`} survey={survey} candidates={candidates} userId={userId}
               onSubmitted={() => setOwnSubmission({ uid: userId, submitted: true })}/>
-          : <p className="survey-feedback">{t(eligible ? '불러오는 중' : '설문 시작 당시 승인된 멤버만 참여할 수 있어요.')}</p>)}
-      {locked && !app.isAdmin && <p className="survey-feedback">{t('설문이 마감됐어요.')}</p>}
+          : <p className="survey-feedback" role="status">{t(eligible ? '불러오는 중' : '설문 시작 당시 승인된 멤버만 참여할 수 있어요.')}</p>}
+    </article>
 
+    {!error && survey && <>
       {viewingParticipation && missing && <section className="card survey-admin" aria-label={t('미응답자')}>
-        <h2><Users size={17} aria-hidden="true"/>{t('미응답자')} <span>{missing.length}</span></h2>
-        {missing.length > 0
-          ? <ul>{missing.map(([id, name]) => <li key={id}>{name}</li>)}</ul>
-          : <p>{t('모두 응답했어요.')}</p>}
+        <details className="survey-missing">
+          <summary>{t('미응답자')} <span>{missing.length}</span><ChevronRight size={16} aria-hidden="true"/></summary>
+          {missing.length > 0
+            ? <ul>{missing.map(([id, name]) => <li key={id}>{name}</li>)}</ul>
+            : <p>{t('모두 응답했어요.')}</p>}
+        </details>
       </section>}
       {locked && app.isAdmin && submitted && <SurveyResults survey={survey} total={submitted.length}/>}
 
@@ -138,13 +144,22 @@ export function YearEndSurvey() {
   </div>;
 }
 
+function SurveyQuestionHeading({ question, index }: { question: SurveyQuestion; index: number }) {
+  return <>
+    <h2 id={`survey-title-${index}`}><span aria-hidden="true">{index + 1}.</span>{question.title}</h2>
+    <p id={`survey-prompt-${index}`}>{question.prompt}</p>
+  </>;
+}
+
 function SurveyForm({ survey, candidates, userId, onSubmitted }: {
   survey: Survey; candidates: [string, string][]; userId: string; onSubmitted: () => void;
 }) {
   const { t } = useI18n();
   const toast = useToast();
   const [choices, setChoices] = useState(() => survey.questions.map(() => ''));
+  const [picking, setPicking] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
+  const answered = choices.filter(Boolean).length;
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -160,23 +175,35 @@ function SurveyForm({ survey, candidates, userId, onSubmitted }: {
     }
   }
 
-  return <form className="card survey-questions" onSubmit={event => void submit(event)}>
-    {survey.questions.map((question, index) => <div className="survey-question" key={index}>
-      <label htmlFor={`survey-question-${index}`}><strong>{question.title}</strong><span className="survey-prompt">{question.prompt}</span></label>
-      <select id={`survey-question-${index}`} value={choices[index]} required disabled={busy}
-        onChange={event => {
-          const value = event.target.value;
-          setChoices(current => current.map((choice, position) => position === index ? value : choice));
-        }}>
-        <option value="">{t('멤버 선택')}</option>
-        {candidates.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-      </select>
-    </div>)}
-    <div className="survey-submit">
-      <span>{t('응답은 한 번만 제출할 수 있어요.')}</span>
-      <Button type="submit" icon={Check} disabled={choices.some(id => !id)} loading={busy}>{t('제출')}</Button>
-    </div>
-  </form>;
+  return <>
+    <form onSubmit={event => void submit(event)}>
+      <ol className="survey-questions">{survey.questions.map((question, index) => {
+        const selected = choices[index] ? survey.candidates[choices[index]] : undefined;
+        return <li className="survey-question" key={index}>
+          <SurveyQuestionHeading question={question} index={index}/>
+          <button type="button" className={`survey-choice${selected ? ' is-selected' : ''}`}
+            aria-haspopup="dialog" aria-expanded={picking === index}
+            aria-labelledby={`survey-title-${index} survey-choice-${index}`}
+            aria-describedby={`survey-prompt-${index}`} disabled={busy} onClick={() => setPicking(index)}>
+            <span id={`survey-choice-${index}`}>{selected ?? t('멤버 선택')}</span>
+            {selected ? <Check size={15} aria-hidden="true"/> : <ChevronDown size={15} aria-hidden="true"/>}
+          </button>
+        </li>;
+      })}</ol>
+      <div className="survey-submit">
+        <span role="status">{t('{0}/{1} 응답', { '0': answered, '1': choices.length })}</span>
+        <Button type="submit" disabled={answered !== choices.length} loading={busy}>{t('제출')}</Button>
+      </div>
+    </form>
+    {picking !== null && <Modal className="survey-picker" title={survey.questions[picking].title} onClose={() => setPicking(null)}>
+      <div className="survey-picker-list" role="group" aria-label={t('멤버 선택')}>
+        {candidates.map(([id, name]) => <button type="button" key={id} aria-pressed={choices[picking] === id} onClick={() => {
+          setChoices(current => current.map((choice, position) => position === picking ? id : choice));
+          setPicking(null);
+        }}><span>{name}</span>{choices[picking] === id && <Check size={17} aria-hidden="true"/>}</button>)}
+      </div>
+    </Modal>}
+  </>;
 }
 
 function SurveyEditor({ questions, busy, canSave, onSave, onClose }: {
