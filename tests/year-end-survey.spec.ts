@@ -140,3 +140,30 @@ for (const touch of [false, true]) {
     });
   });
 }
+
+test('creates another anonymous survey through the normal board list', async ({ page }) => {
+  await page.goto('/board?category=notice');
+  await page.getByRole('button', { name: '설문 만들기', exact: true }).click();
+  const editor = page.getByRole('dialog', { name: '설문 만들기' });
+  await editor.getByLabel('설문 제목').fill('다음 정모 시상');
+  await editor.getByLabel('제목', { exact: true }).fill('팀워크상');
+  await editor.getByLabel('질문', { exact: true }).fill('가장 팀을 잘 챙긴 사람은?');
+  await editor.getByRole('button', { name: '저장', exact: true }).click();
+  await expect(page).toHaveURL(/\?survey=survey-[0-9a-f-]{36}$/);
+  const created = new URL(page.url()).pathname + new URL(page.url()).search;
+  await expect(page.getByRole('heading', { name: '다음 정모 시상' })).toBeVisible();
+  await page.getByRole('button', { name: '투표 시작', exact: true }).click();
+  await page.locator('.survey-choice').click();
+  await page.locator('.survey-picker').getByRole('button', { name: '이준호', exact: true }).click();
+  await page.getByRole('button', { name: '제출', exact: true }).click();
+  await expect(page.getByText('응답을 제출했어요.')).toBeVisible();
+  await page.getByRole('link', { name: '공지사항', exact: true }).click();
+  const row = page.locator('.board-list .board-post-row').getByRole('heading', { name: '다음 정모 시상' });
+  await expect(row).toBeVisible();
+  await row.click();
+  await expect(page).toHaveURL(new RegExp(created.replace('?', '\\?') + '$'));
+  await expect(page.getByText('응답을 제출했어요.')).toBeVisible();
+  await page.goto(surveyPath);
+  await expect(page.getByRole('heading', { name: '2026 연말 설문' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '투표 시작', exact: true })).toBeVisible();
+});

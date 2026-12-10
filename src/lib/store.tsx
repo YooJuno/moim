@@ -27,6 +27,7 @@ import { isNativeApp } from '../native/platform';
 import { availablePollMemberIds } from '../../shared/poll-attendance';
 import { AppContext } from './app-context';
 import { activateOpenMember } from './open-membership';
+import { makeAttendanceSession, saveCloudAttendance } from './attendance';
 import { syncSurveyNominee } from './year-end-survey-data';
 import { BYLAWS_NOTICE_BODY_LIMIT, BYLAWS_NOTICE_ID, createBylawsNotice } from './bylaws-notice';
 
@@ -36,7 +37,7 @@ function queueCalendarSync(batch: {set:(reference:DocumentReference<DocumentData
 }
 
 const DEMO_KEY = 'moim-demo-v1';
-const emptyData = (): AppData => ({settings:{name:'우리 모임',description:'',smsEnabled:false,smsAutoOnConfirm:false},places:[],ledger:[],ballots:[],ballotResponses:[],mvpVotes:[],members:[],profiles:[],posts:[],comments:[],polls:[],votes:[],events:[],rsvps:[]});
+const emptyData = (): AppData => ({attendance:[],settings:{name:'우리 모임',description:'',smsEnabled:false,smsAutoOnConfirm:false},places:[],ledger:[],ballots:[],ballotResponses:[],mvpVotes:[],members:[],profiles:[],posts:[],comments:[],polls:[],votes:[],events:[],rsvps:[]});
 function initialData(): AppData {
   if (!isDemo) return emptyData();
   try {
@@ -45,7 +46,7 @@ function initialData(): AppData {
       const {bylaws, ...data} = JSON.parse(raw) as AppData & {bylaws?: Parameters<typeof createBylawsNotice>[0]};
       if (data.settings && Array.isArray(data.posts) && Array.isArray(data.ledger) && Array.isArray(data.members) && Array.isArray(data.polls)) {
         const notice = bylaws && !data.posts.some(post => post.id === BYLAWS_NOTICE_ID) ? createBylawsNotice(bylaws, DEMO_USER_ID) : undefined;
-        return {...data,posts:notice ? [notice,...data.posts] : data.posts,places:data.places ?? [],ballots:data.ballots ?? [],ballotResponses:data.ballotResponses ?? [],mvpVotes:data.mvpVotes ?? []};
+        return {...data,attendance:data.attendance ?? [],posts:notice ? [notice,...data.posts] : data.posts,places:data.places ?? [],ballots:data.ballots ?? [],ballotResponses:data.ballotResponses ?? [],mvpVotes:data.mvpVotes ?? []};
       }
     }
   } catch { /* An invalid saved demo is replaced with the sample. */ }
@@ -678,6 +679,16 @@ export function AppProvider({children, pathname}: {children: ReactNode; pathname
         await batch.commit();
         kickKakaoCalendarSync(eventId);
       }
+    },
+    async saveAttendance(eventId, attendees, revision) {
+      admin();
+      if (!isDemo) return saveCloudAttendance(eventId, attendees, revision);
+      const current=dataRef.current;
+      const event=current.events.find(item=>item.id===eventId);
+      if (!event) throw new Error('일정을 찾을 수 없어요.');
+      const previous=current.attendance.find(item=>item.entry.id===eventId) ?? null;
+      const session=makeAttendanceSession(event,previous,attendees,current.members,revision);
+      applyDemo({...current,attendance:[...current.attendance.filter(item=>item.entry.id!==eventId),session]});
     },
     async addEventAttendee(eventId, memberId) {
       const actor = admin();

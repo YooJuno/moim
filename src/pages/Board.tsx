@@ -2,7 +2,7 @@ import { useI18n } from "../lib/preferences";
 import { ListMore, useListLimit } from '../components/ListMore';
 import { useDraftClose } from '../components/useDraftClose';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowRight, Camera, ClipboardList, FileText, Heart, ImagePlus, MessageCircle, Megaphone, MoreHorizontal, Paperclip, Pencil, Pin, Plus, Search, Send, Trash2, X } from 'lucide-react';
 import { useApp } from '../lib/store';
 import type { Category, Post } from '../lib/types';
@@ -12,7 +12,11 @@ import { attachmentSize, PostAttachments } from '../components/PostAttachments';
 import { MAX_POST_FILES, validatePostFiles } from '../lib/attachments';
 import { MAX_POST_PHOTOS, validatePhotoFile } from '../lib/image-upload';
 import { BYLAWS_NOTICE_BODY_LIMIT, BYLAWS_NOTICE_ID } from '../lib/bylaws-notice';
-import { YEAR_END_NOTICE_START, YEAR_END_SURVEY_PATH } from '../lib/year-end-survey';
+import { boardSurveyPath, YEAR_END_NOTICE_START, YEAR_END_OFFICIAL_SURVEY_ID } from '../lib/year-end-survey';
+import { createBoardSurvey, watchBoardSurveys } from '../lib/year-end-survey-data';
+import type { BoardSurvey } from '../lib/year-end-survey-data';
+import { SurveyQuestionEditor } from './SurveyQuestionEditor';
+import './year-end-survey.css';
 import './community.css';
 const categoryIcons = { notice: Megaphone, chat: MessageCircle, info: MessageCircle, gallery: Camera };
 const categories: Category[] = ['notice', 'chat', 'gallery'];
@@ -21,6 +25,12 @@ const boardCategory = (category: string | null) => category === 'info' ? 'chat' 
 export function Board() {
     const { t } = useI18n();
     const app = useApp();
+    const toast = useToast();
+    const navigate = useNavigate();
+    const [surveys, setSurveys] = useState<BoardSurvey[]>([]);
+    const [surveyEditor, setSurveyEditor] = useState(false);
+    const [savingSurvey, setSavingSurvey] = useState(false);
+    useEffect(() => watchBoardSurveys(app.isAdmin, setSurveys, () => toast('설문 목록을 불러오지 못했어요.', 'error')), [app.isAdmin]);
     const [params, setParams] = useSearchParams();
     const requestedCategory = boardCategory(params.get('category'));
     const category = categories.includes(requestedCategory as Category) ? requestedCategory as Category : 'all';
@@ -32,13 +42,20 @@ export function Board() {
     const authors = useMemo(() => new Map(app.members.map(member => [member.id,member])), [app.members]);
     const sorted = useMemo(() => app.posts.slice().sort((a,b) => Number(b.pinned) - Number(a.pinned) || b.createdAt.localeCompare(a.createdAt)), [app.posts]);
     const query = search.trim().toLocaleLowerCase();
-    const yearEndTitle = t('2026 연말 설문');
-    const showSurvey = (app.isAdmin || app.now >= YEAR_END_NOTICE_START) && (category === 'all' || category === 'notice')
-        && (!query || `${yearEndTitle} ${t('익명 설문')}`.toLocaleLowerCase().includes(query));
+    const surveyRows = category === 'all' || category === 'notice' ? [
+        ...(app.isAdmin || app.now >= YEAR_END_NOTICE_START ? [{
+            id: YEAR_END_OFFICIAL_SURVEY_ID, title: t('2026 연말 설문'), createdAt: new Date(YEAR_END_NOTICE_START).toISOString(),
+        }] : []),
+        ...surveys.filter(survey => app.isAdmin || survey.status !== 'draft'),
+    ].filter(survey => !query || `${survey.title} ${t('익명 설문')}`.toLocaleLowerCase().includes(query)) : [];
     const filtered = useMemo(() => sorted.filter(post => (category === 'all' || boardCategory(post.category) === category)
         && (!query || `${post.title} ${post.body} ${authors.get(post.authorId)?.name ?? memberName([],post.authorId)}`.toLocaleLowerCase().includes(query))), [sorted, category, query, authors]);
     const { limit, showMore } = useListLimit(`${category}:${query}`, 24);
-    const shown = filtered.slice(0, limit);
+    const rows = [
+      ...filtered.map(post => ({ id: post.id, post, survey: undefined, pinned: post.pinned, createdAt: post.createdAt })),
+      ...surveyRows.map(survey => ({ id: survey.id, survey, post: undefined, pinned: false, createdAt: survey.createdAt ?? '' })),
+    ].sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.createdAt.localeCompare(a.createdAt));
+    const shown = rows.slice(0, limit);
     const commentCounts = useMemo(() => {
         const counts = new Map<string,number>();
         for (const comment of app.comments) counts.set(comment.postId,(counts.get(comment.postId) ?? 0)+1);
@@ -48,7 +65,10 @@ export function Board() {
     function openPost(id: string) { const next = new URLSearchParams(params); next.set('post', id); setParams(next); }
     function closePost() { const next = new URLSearchParams(params); next.delete('post'); setParams(next); }
     return <div className="page board-page">
-    <PageHeader title={t("게시판")} action={app.canParticipate ? <Button iconOnly icon={Pencil} onClick={() => setEditor('new')}>{t("글쓰기")}</Button> : undefined}/>
+    <PageHeader title={t("게시판")} action={app.canParticipate ? <div className="board-header-actions">
+      {app.isAdmin && <Button iconOnly variant="secondary" icon={ClipboardList} onClick={() => setSurveyEditor(true)}>{t('설문 만들기')}</Button>}
+      <Button iconOnly icon={Pencil} onClick={() => setEditor('new')}>{t("글쓰기")}</Button>
+    </div> : undefined}/>
     <div className="board-toolbar">
       <div className="board-categories" aria-label={t("게시판 종류")}>
         <button className={`board-category ${category === 'all' ? 'active' : ''}`} aria-pressed={category === 'all'} onClick={() => changeCategory('all')}>{t("전체")}</button>
@@ -57,19 +77,24 @@ export function Board() {
       <label className="community-search"><Search size={18}/><input type="search" placeholder={t("게시글 검색")} aria-label={t("게시글 검색")} value={search} onChange={e => setSearch(e.target.value)}/></label>
     </div>
     {category === 'gallery' ? <div className="board-gallery">
-      {shown.map(post => <button className="board-gallery-card" key={post.id} onClick={() => openPost(post.id)}>
+      {filtered.slice(0, limit).map(post => <button className="board-gallery-card" key={post.id} onClick={() => openPost(post.id)}>
         <div className="board-gallery-photo">{post.images.length > 0 ? <img src={post.images[0]} alt={post.title} loading="lazy"/> : <Camera size={36}/>}{post.images.length > 1 && <span className="board-photo-count"><Camera size={13}/>{post.images.length}</span>}</div>
         <div className="board-gallery-info"><h3>{post.title}</h3><span>{memberName(app.members, post.authorId)}<i>·</i>{relativeDate(post.createdAt)}</span></div>
       </button>)}
     </div> : <div className="card board-list">
-      <div className="board-list-head"><span>{t("이야기 {0}", {"0":filtered.length + Number(showSurvey)})}</span><span>{t("최신순")}</span></div>
-      {showSurvey && <Link to={YEAR_END_SURVEY_PATH} className="board-survey-link">
-        <span className="board-post-icon notice"><ClipboardList size={20} aria-hidden="true"/></span>
-        <div><span>{t('공지사항')}</span><h3>{yearEndTitle}</h3></div>
-        <Badge tone="blue">{t('익명 설문')}</Badge>
-        <ArrowRight size={17} aria-hidden="true"/>
-      </Link>}
-      {shown.map(post => {
+      <div className="board-list-head"><span>{t("이야기 {0}", {"0":rows.length})}</span><span>{t("최신순")}</span></div>
+      {shown.map(({ post, survey, id }) => {
+        if (survey) return <Link to={boardSurveyPath(id)} className="board-post-row" key={id}>
+          <div className="board-post-icon notice"><ClipboardList size={21} aria-hidden="true"/></div>
+          <div className="board-post-content">
+            <div className="board-post-top"><span>{t('공지사항')}</span></div>
+            <h3>{survey.title}</h3>
+            <p>{t('익명 설문')}{'status' in survey && <> · {t(survey.status === 'draft' ? '테스트' : survey.status === 'closed' ? '마감' : '진행 중')}</>}</p>
+            {survey.createdAt && <div className="board-post-meta"><span>{relativeDate(survey.createdAt)}</span></div>}
+          </div>
+          <ArrowRight className="board-row-arrow" size={17} aria-hidden="true"/>
+        </Link>;
+        if (!post) return null;
                 const author = authors.get(post.authorId);
                 const Icon = categoryIcons[post.category];
                 return <button className="board-post-row" key={post.id} onClick={() => openPost(post.id)}>
@@ -80,8 +105,22 @@ export function Board() {
       </button>;
             })}
     </div>}
-    <ListMore total={filtered.length} limit={limit} onMore={showMore}/>
-    {filtered.length === 0 && !showSurvey && <EmptyState icon={category === 'gallery' ? Camera : MessageCircle} title={query ? t("검색 결과가 없어요") : t("게시글이 없어요")} action={query ? <Button variant="secondary" icon={X} onClick={() => setSearch('')}>{t("검색 지우기")}</Button> : app.canParticipate ? <Button icon={Plus} onClick={() => setEditor('new')}>{t("글쓰기")}</Button> : undefined}/>}
+    <ListMore total={rows.length} limit={limit} onMore={showMore}/>
+    {rows.length === 0 && <EmptyState icon={category === 'gallery' ? Camera : MessageCircle} title={query ? t("검색 결과가 없어요") : t("게시글이 없어요")} action={query ? <Button variant="secondary" icon={X} onClick={() => setSearch('')}>{t("검색 지우기")}</Button> : app.canParticipate ? <Button icon={Plus} onClick={() => setEditor('new')}>{t("글쓰기")}</Button> : undefined}/>}
+    {app.isAdmin && surveyEditor && <SurveyQuestionEditor questions={[{ title: '', prompt: '' }]} documentTitle="" creating
+      canSave busy={savingSurvey} onClose={() => setSurveyEditor(false)} onSave={async (questions, _changed, title) => {
+        if (savingSurvey || !title) return;
+        setSavingSurvey(true);
+        try {
+          const id = await createBoardSurvey(title, questions);
+          setSurveyEditor(false);
+          navigate(boardSurveyPath(id));
+        } catch {
+          toast('설문을 만들 수 없어요.', 'error');
+        } finally {
+          setSavingSurvey(false);
+        }
+      }}/>}
     {selectedPost && !editor && <PostDetail post={selectedPost} onClose={closePost} onEdit={() => setEditor(selectedPost)}/>}
     {app.canParticipate && editor && <PostEditor post={editor === 'new' ? undefined : editor} initialCategory={category === 'all' ? 'chat' : category} onClose={() => setEditor(null)} onSaved={id => { setEditor(null); openPost(id); }}/>}
   </div>;

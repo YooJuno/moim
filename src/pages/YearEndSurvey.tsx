@@ -1,25 +1,25 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
-import { Link } from 'react-router-dom';
-import { Check, ChevronDown, ChevronLeft, ChevronRight, ClipboardList, LockKeyhole, Pencil, Share2, Square } from 'lucide-react';
+import { Link, useNavigate } from 'react-router-dom';
+import { Check, ChevronDown, ChevronLeft, ChevronRight, ClipboardList, LockKeyhole, Pencil, Share2, Square, Trash2 } from 'lucide-react';
 import { ActionMenu } from '../components/ActionMenu';
 import { InviteShare } from '../components/InviteShare';
 import { Button, IconButton, Modal, useToast } from '../components/ui';
 import { useI18n } from '../lib/preferences';
 import { useApp } from '../lib/store';
-import {
-  closeYearEndSurvey, getBrowserBallot, readSurveyCandidates, readSurveyTally, saveYearEndSurvey, submitYearEndSurvey,
-  watchOwnSubmission, watchSubmittedMembers, watchYearEndSurvey,
-} from '../lib/year-end-survey-data';
+import { deleteDraftSurvey, readSurveyCandidates, surveyData } from '../lib/year-end-survey-data';
 import type { BrowserBallot, SurveyReceipt } from '../lib/year-end-survey-data';
-import { canonicalSurveyCandidate, isSurveyNominee, MIN_SURVEY_RESULTS, rankedSurveyVotes, sameSurveyQuestions, surveyNomineeIds, surveyQuestionKey } from '../lib/year-end-survey';
+import { canonicalSurveyCandidate, isSurveyNominee, MIN_SURVEY_RESULTS, rankedSurveyVotes, sameSurveyQuestions, surveyNomineeIds, surveyQuestionKey, YEAR_END_OFFICIAL_SURVEY_ID } from '../lib/year-end-survey';
 import type { SurveyQuestion, SurveyTally, YearEndSurvey as Survey } from '../lib/year-end-survey';
 import { SurveyQuestionEditor } from './SurveyQuestionEditor';
 import './year-end-survey.css';
 
-export function YearEndSurvey() {
+export function YearEndSurvey({ id }: { id: string }) {
   const { t } = useI18n();
   const app = useApp();
+  const navigate = useNavigate();
+  const data = useMemo(() => surveyData(id), [id]);
+  const isYearEnd = id === YEAR_END_OFFICIAL_SURVEY_ID;
   const toast = useToast();
   const userId = app.user?.id;
   const canParticipate = app.canParticipate;
@@ -30,6 +30,7 @@ export function YearEndSurvey() {
   const [editing, setEditing] = useState<Survey | null>(null);
   const [sharing, setSharing] = useState(false);
   const [closing, setClosing] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
 
@@ -40,20 +41,20 @@ export function YearEndSurvey() {
   const responsesStarted = !!submitted?.length;
   const canEdit = app.isAdmin && (survey?.status === 'draft' || (live && submitted?.length === 0));
   const editingCurrent = !!editing && !!survey && editing.status === survey.status
-    && editing.revision === survey.revision && sameSurveyQuestions(editing.questions, survey.questions);
+    && editing.revision === survey.revision && editing.title === survey.title && sameSurveyQuestions(editing.questions, survey.questions);
   const viewingParticipation = app.isAdmin && (live || locked);
 
-  useEffect(() => watchYearEndSurvey(setSurvey, () => setError(true)), []);
+  useEffect(() => data.watchYearEndSurvey(setSurvey, () => setError(true)), [data]);
   useEffect(() => {
     if (!viewingParticipation) return;
-    return watchSubmittedMembers(setSubmitted, () => setError(true));
-  }, [viewingParticipation]);
+    return data.watchSubmittedMembers(setSubmitted, () => setError(true));
+  }, [data, viewingParticipation]);
   useEffect(() => {
     if (!userId || !canParticipate) return;
-    return watchOwnSubmission(userId, receipt => setOwnSubmission({ uid: userId, receipt }), () => setError(true));
-  }, [canParticipate, userId]);
+    return data.watchOwnSubmission(userId, receipt => setOwnSubmission({ uid: userId, receipt }), () => setError(true));
+  }, [data, canParticipate, userId]);
 
-  async function save(questions: SurveyQuestion[], { start = false, changesList = false } = {}) {
+  async function save(questions: SurveyQuestion[], { start = false, changesList = false, title }: { start?: boolean; changesList?: boolean; title?: string } = {}) {
     const previous = start ? survey : editing;
     if (!canEdit || !previous || busy) return;
     if (start ? previous.status !== 'draft' : !editingCurrent) return;
@@ -66,11 +67,11 @@ export function YearEndSurvey() {
       }
       // Text changes keep the ballot revision so existing responses and in-progress selections still match.
       const revision = previous.status === 'open' && !changesList ? previous.revision : previous.revision + 1;
-      await saveYearEndSurvey(previous, {
-        ...previous, ...participants, status: start ? 'open' : previous.status, revision, questions,
+      await data.saveYearEndSurvey(previous, {
+        ...previous, ...participants, ...(title ? { title } : {}), status: start ? 'open' : previous.status, revision, questions,
       });
       setEditing(null);
-      toast(start ? '연말 설문을 열었어요.' : '질문을 저장했어요.');
+      toast(start ? '설문을 열었어요.' : '질문을 저장했어요.');
     } catch {
       toast('질문을 저장할 수 없어요. 설문 상태를 확인해 주세요.', 'error');
     } finally {
@@ -82,7 +83,7 @@ export function YearEndSurvey() {
     if (busy) return;
     setBusy(true);
     try {
-      await closeYearEndSurvey();
+      await data.closeYearEndSurvey();
       setClosing(false);
       toast('설문을 마감했어요.');
     } catch {
@@ -92,6 +93,19 @@ export function YearEndSurvey() {
     }
   }
 
+  async function removeDraft() {
+    if (busy || !app.isAdmin || survey?.status !== 'draft') return;
+    setBusy(true);
+    try {
+      await deleteDraftSurvey(id);
+      navigate('/board?category=notice', { replace: true });
+    } catch {
+      toast('설문을 삭제할 수 없어요.', 'error');
+      setBusy(false);
+    }
+  }
+
+  const title = isYearEnd ? t('2026 연말 설문') : survey?.title ?? t('익명 설문');
   const candidates = Object.entries(survey?.candidates ?? {}).sort((a, b) => a[1].localeCompare(b[1], 'ko'));
   const nomineeIds = new Set(survey ? surveyNomineeIds(survey) : []);
   const nominees = candidates.filter(([id]) => nomineeIds.has(id));
@@ -103,11 +117,12 @@ export function YearEndSurvey() {
   const missing = survey && submitted && candidates.filter(([id]) =>
     canonicalSurveyCandidate(survey, id) === id && !submittedIds.has(id));
   const ownReceipt = ownSubmission?.uid === userId ? ownSubmission?.receipt : undefined;
-  const ballot = survey && live && eligible && userId && ownReceipt ? getBrowserBallot(userId, survey, ownReceipt) : null;
+  const ballot = survey && live && eligible && userId && ownReceipt ? data.getBrowserBallot(userId, survey, ownReceipt) : null;
   const previous = ballot?.saveId === editingBallot ? ballot : null;
   const share = { label: t('설문 공유'), icon: Share2, onSelect: () => setSharing(true) };
   const actions = !error && app.isAdmin && survey ? [
     ...(canEdit ? [{ label: t('질문 편집'), icon: Pencil, onSelect: () => setEditing(survey) }] : []),
+    ...(!isYearEnd && survey.status === 'draft' ? [{ label: t('설문 삭제'), icon: Trash2, danger: true, onSelect: () => setDeleting(true) }] : []),
     ...(live ? [share, { label: t('설문 마감'), icon: Square, danger: true, onSelect: () => setClosing(true) }] : []),
   ] : [];
 
@@ -116,7 +131,7 @@ export function YearEndSurvey() {
     <article className="card survey-paper" aria-labelledby="year-end-title">
       <header className="survey-title-row">
         <div>
-          <h1 id="year-end-title">{t('2026 연말 설문')}</h1>
+          <h1 id="year-end-title">{title}</h1>
           <p><LockKeyhole size={13} aria-hidden="true"/>{t('익명 설문')}
             {survey?.status === 'draft' && <span>· {t('테스트')}</span>}</p>
         </div>
@@ -133,14 +148,14 @@ export function YearEndSurvey() {
         : !survey ? <p className="survey-feedback" role="status">{t('불러오는 중')}</p>
         : survey.status === 'draft' ? <section aria-label={t('설문 질문')}>
             {userId && testCandidates.length > 0
-              ? <SurveyForm key={`test:${survey.revision}`} survey={survey} candidates={testCandidates} userId={userId} preview/>
+              ? <SurveyForm submitBallot={data.submitYearEndSurvey} key={`test:${survey.revision}`} survey={survey} candidates={testCandidates} userId={userId} preview/>
               : <ol className="survey-questions">{survey.questions.map((question, index) => <li className="survey-question" key={index}>
                 <SurveyQuestionHeading question={question} index={index}/>
               </li>)}</ol>}
           </section>
         : locked ? <p className="survey-feedback">{t('설문이 마감됐어요.')}</p>
         : eligible && userId && (ownReceipt === null || previous)
-          ? <SurveyForm key={`${userId}:${survey.revision}:${previous?.saveId ?? 'new'}`} survey={survey} candidates={nominees} userId={userId}
+          ? <SurveyForm submitBallot={data.submitYearEndSurvey} key={`${userId}:${survey.revision}:${previous?.saveId ?? 'new'}`} survey={survey} candidates={nominees} userId={userId}
               previous={previous ?? undefined} onCancel={() => setEditingBallot(null)}
               onSubmitted={receipt => { setOwnSubmission({ uid: userId, receipt }); setEditingBallot(null); }}/>
         : ownReceipt ? <div className="survey-receipt">
@@ -160,12 +175,14 @@ export function YearEndSurvey() {
             : <p>{t('모두 응답했어요.')}</p>}
         </details>
       </section>}
-      {locked && app.isAdmin && submitted && <SurveyResults survey={survey} total={submitted.length}/>}
+      {locked && app.isAdmin && submitted && <SurveyResults readTally={data.readSurveyTally} survey={survey} total={submitted.length}/>}
 
-      {app.isAdmin && editing && <SurveyQuestionEditor questions={editing.questions} busy={busy}
+      {app.isAdmin && editing && <SurveyQuestionEditor questions={editing.questions} documentTitle={isYearEnd ? undefined : editing.title} busy={busy}
         canSave={canEdit && editingCurrent} responsesStarted={responsesStarted}
-        onSave={(questions, changesList) => void save(questions, { changesList })} onClose={() => setEditing(null)}/>}
-      {sharing && live && <InviteShare survey onClose={() => setSharing(false)}/>}
+        onSave={(questions, changesList, title) => void save(questions, { changesList, title })} onClose={() => setEditing(null)}/>}
+      {sharing && live && <InviteShare survey={{ id, title }} onClose={() => setSharing(false)}/>}
+      {deleting && survey.status === 'draft' && <Modal title={t('설문을 삭제할까요?')} busy={busy} onClose={() => setDeleting(false)}
+        footer={<Button variant="danger" icon={Trash2} loading={busy} onClick={() => void removeDraft()}>{t('삭제')}</Button>}/>}
       {closing && live && <Modal title={t('설문을 마감할까요?')} busy={busy} onClose={() => setClosing(false)}
         footer={<><Button variant="secondary" disabled={busy} onClick={() => setClosing(false)}>{t('취소')}</Button>
           <Button variant="danger" icon={Square} loading={busy} onClick={() => void close()}>{t('마감')}</Button></>}>
@@ -182,7 +199,8 @@ function SurveyQuestionHeading({ question, index }: { question: SurveyQuestion; 
   </>;
 }
 
-function SurveyForm({ survey, candidates, userId, previous, onSubmitted, onCancel, preview = false }: {
+function SurveyForm({ submitBallot, survey, candidates, userId, previous, onSubmitted, onCancel, preview = false }: {
+  submitBallot: ReturnType<typeof surveyData>['submitYearEndSurvey'];
   survey: Survey; candidates: [string, string][]; userId: string; previous?: BrowserBallot; preview?: boolean;
   onSubmitted?: (receipt: SurveyReceipt) => void; onCancel?: () => void;
 }) {
@@ -205,7 +223,7 @@ function SurveyForm({ survey, candidates, userId, previous, onSubmitted, onCance
     }
     setBusy(true);
     try {
-      const receipt = await submitYearEndSurvey(survey, userId, choices, previous);
+      const receipt = await submitBallot(survey, userId, choices, previous);
       if (previous) toast('수정한 응답을 저장했어요.');
       onSubmitted?.(receipt);
     } catch {
@@ -247,16 +265,16 @@ function SurveyForm({ survey, candidates, userId, previous, onSubmitted, onCance
   </>;
 }
 
-function SurveyResults({ survey, total }: { survey: Survey; total: number }) {
+function SurveyResults({ readTally, survey, total }: { readTally: ReturnType<typeof surveyData>['readSurveyTally']; survey: Survey; total: number }) {
   const { t } = useI18n();
   const [result, setResult] = useState<SurveyTally | null>(null);
   const [error, setError] = useState(false);
   useEffect(() => {
     if (total < MIN_SURVEY_RESULTS) return;
     let current = true;
-    void readSurveyTally().then(value => { if (current) setResult(value); }, () => { if (current) setError(true); });
+    void readTally().then(value => { if (current) setResult(value); }, () => { if (current) setError(true); });
     return () => { current = false; };
-  }, [total]);
+  }, [readTally, total]);
 
   return <section className="card survey-admin" aria-label={t('설문 결과')}>
     <h2><ClipboardList size={17} aria-hidden="true"/>{t('설문 결과')}</h2>

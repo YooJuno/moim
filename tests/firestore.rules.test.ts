@@ -96,6 +96,54 @@ describe.skipIf(!enabled)('Firebase access boundaries',()=>{
     });
   });
 
+  it('stores checklists privately and exposes each member only their own attendance entry', async () => {
+    const leader = client('leader'), voter = client('member');
+    const entry = { id: 'e1', title: '모임', date: '2026-11-01', start: '14:00', end: '16:00' };
+    const session = { entry, attendees: { member: '멤버', creator: '등록자' }, revision: 1 };
+    const group = 'attendanceSessions/e1';
+    const own = 'memberAttendance/member/entries/e1';
+    const other = 'memberAttendance/creator/entries/e1';
+    await assertFails(setDoc(doc(voter, group), session));
+    await assertFails(setDoc(doc(leader, own), entry));
+    const batch = writeBatch(leader);
+    batch.set(doc(leader, group), session);
+    batch.set(doc(leader, own), entry);
+    batch.set(doc(leader, other), entry);
+    await assertSucceeds(batch.commit());
+    await assertFails(getDoc(doc(voter, group)));
+    await assertSucceeds(getDocs(collection(voter, 'memberAttendance', 'member', 'entries')));
+    await assertFails(getDoc(doc(voter, other)));
+    await assertFails(deleteDoc(doc(voter, own)));
+    const correction = writeBatch(leader);
+    correction.set(doc(leader, group), { ...session, attendees: { creator: '등록자' }, revision: 2 });
+    correction.delete(doc(leader, own));
+    await assertSucceeds(correction.commit());
+    expect((await getDoc(doc(voter, own))).exists()).toBe(false);
+  });
+
+  it('allows a separate board survey and keeps drafts and aggregate results private', async () => {
+    const leader = client('leader'), voter = client('member');
+    const id = 'survey-11a11111-1111-4111-8111-111111111111';
+    const path = `yearEndSurveys/${id}`;
+    const draft = { title: '새 설문', createdAt: now, status: 'draft', revision: 1, candidates: {},
+      questions: [{ title: '제목', prompt: '어떤 멤버를 고르시겠어요?' }] };
+    await assertFails(setDoc(doc(voter, path), draft));
+    await assertSucceeds(setDoc(doc(leader, path), draft));
+    await assertFails(getDoc(doc(voter, path)));
+    const publicList = query(collection(voter, 'yearEndSurveys'), where('status', 'in', ['open', 'closed']));
+    expect((await assertSucceeds(getDocs(publicList))).empty).toBe(true);
+    const publish = writeBatch(leader);
+    publish.set(doc(leader, path), { ...draft, status: 'open', revision: 2, candidates: { member: '멤버' }, nomineeIds: ['member'] });
+    publish.set(doc(leader, 'surveyState', 'active'), { ids: arrayUnion(id) }, { merge: true });
+    for (const part of ['first', 'second', 'third']) {
+      publish.set(doc(leader, path, 'results', part), { revision: 2, total: 0, counts: {} });
+    }
+    await assertSucceeds(publish.commit());
+    expect((await assertSucceeds(getDocs(publicList))).docs[0]?.id).toBe(id);
+    await assertFails(getDoc(doc(voter, path, 'results', 'first')));
+    await assertFails(deleteDoc(doc(leader, path)));
+  });
+
   it('keeps survey participation separate from totals and accepts exactly one complete ballot per active member', async () => {
     const path = 'yearEndSurveys/year-end-2026-official';
     const leader = client('leader'), voter = client('member'), newcomer = client('creator');

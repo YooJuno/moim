@@ -324,12 +324,22 @@ service cloud.firestore {
       allow update: if false;
       allow delete: if active() && (admin() || resource.data.authorId == request.auth.uid);
     }
+    match /surveyState/active {
+      allow get: if admin();
+      allow create, update: if admin() && request.resource.data.keys().hasOnly(['ids'])
+        && request.resource.data.ids is list && request.resource.data.ids.size() <= 500
+        && request.resource.data.ids.size() == request.resource.data.ids.toSet().size();
+    }
     match /yearEndSurveys/{surveyId} {
       function surveyPath() { return /databases/$(database)/documents/yearEndSurveys/$(surveyId); }
       function resultPath(part) { return /databases/$(database)/documents/yearEndSurveys/$(surveyId)/results/$(part); }
       function editProofPath(part) { return /databases/$(database)/documents/yearEndSurveys/$(surveyId)/editProofs/$(part); }
       function participationPath(uid) { return /databases/$(database)/documents/yearEndSurveys/$(surveyId)/participation/$(uid); }
-      function knownSurvey() { return surveyId == 'year-end-2026-official'; }
+      function knownSurvey() { return surveyId == 'year-end-2026-official' || surveyId.matches('^survey-[0-9a-f-]{36}$'); }
+      function validSurveyHeading(data) {
+        return surveyId == 'year-end-2026-official' || (data.title is string && data.title.size() > 0
+          && data.title.size() <= 100 && data.createdAt is string && data.createdAt.size() <= 32);
+      }
       function validPartId(part) { return part in ['first', 'second', 'third']; }
       function validSaveId(id) { return id is string && id.matches('^[0-9a-f-]{36}$'); }
       function revisionReceipt(data) {
@@ -362,7 +372,8 @@ service cloud.firestore {
       function validSurvey(survey) {
         let questions = survey.questions;
         let count = questions.size();
-        return survey.keys().hasOnly(['status', 'revision', 'questions', 'candidates', 'nomineeIds', 'candidateAliases'])
+        return survey.keys().hasOnly(['status', 'revision', 'questions', 'candidates', 'nomineeIds', 'candidateAliases', 'title', 'createdAt'])
+          && validSurveyHeading(survey)
           && survey.status in ['draft', 'open', 'closed'] && survey.revision is int
           && survey.candidates is map && validNominees(survey) && survey.get('candidateAliases', {}) is map
           && questions is list && count in [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
@@ -397,10 +408,12 @@ service cloud.firestore {
           && !(request.auth.uid in survey.get('candidateAliases', {}));
       }
 
-      allow get: if knownSurvey() && readable();
+      allow get: if knownSurvey() && readable() && (surveyId == 'year-end-2026-official' || admin() || resource.data.status in ['open', 'closed']);
+      allow list: if readable() && (admin() || resource.data.status in ['open', 'closed']);
       allow create: if knownSurvey() && admin() && validSurvey(request.resource.data)
         && request.resource.data.revision == 1 && initialized(request.resource.data);
-      allow update: if knownSurvey() && admin() && (
+      allow delete: if knownSurvey() && surveyId != 'year-end-2026-official' && admin() && resource.data.status == 'draft';
+      allow update: if knownSurvey() && admin() && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['createdAt']) && (
         (resource.data.status == 'open' && request.resource.data.status == 'closed'
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']))
         || (resource.data.status == 'open'
@@ -408,13 +421,13 @@ service cloud.firestore {
           && 'nomineeIds' in request.resource.data && validNominees(request.resource.data))
         || (validSurvey(request.resource.data) && (
           (resource.data.status == 'open'
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['questions'])
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['questions', 'title'])
             && request.resource.data.questions.size() == resource.data.questions.size()
             && getAfter(resultPath('first')).data.total == 0)
           || (request.resource.data.revision == resource.data.revision + 1
             && ((resource.data.status == 'draft' && initialized(request.resource.data))
               || (resource.data.status == 'open' && request.resource.data.status == 'open'
-                && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['questions', 'revision'])
+                && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['questions', 'revision', 'title'])
                 && getAfter(resultPath('first')).data.total == 0))))));
 
       match /participation/{uid} {
@@ -563,6 +576,25 @@ service cloud.firestore {
           || ('calendarLink' in request.resource.data && request.resource.data.calendarLink.ownerId == request.auth.uid
             && (!('calendarLink' in resource.data) || resource.data.calendarLink.ownerId == request.auth.uid)));
       allow delete: if admin();
+    }
+    match /attendanceSessions/{eventId} {
+      function validSession() {
+        let event = get(/databases/$(database)/documents/events/$(eventId)).data;
+        let data = request.resource.data;
+        return data.keys().hasOnly(['entry', 'attendees', 'revision'])
+          && data.entry == {'id': eventId, 'title': event.title, 'date': event.date, 'start': event.start, 'end': event.end}
+          && data.attendees is map && data.attendees.size() <= 200 && data.revision is int
+          && (!('endAt' in event) || event.endAt <= request.time);
+      }
+      allow read: if admin();
+      allow create: if admin() && validSession() && request.resource.data.revision == 1;
+      allow update: if admin() && validSession() && request.resource.data.revision == resource.data.revision + 1;
+    }
+    match /memberAttendance/{uid}/entries/{eventId} {
+      function session() { return getAfter(/databases/$(database)/documents/attendanceSessions/$(eventId)).data; }
+      allow read: if active() && (request.auth.uid == uid || admin());
+      allow create, update: if admin() && uid in session().attendees && request.resource.data == session().entry;
+      allow delete: if admin() && !(uid in session().attendees);
     }
     match /calendarSyncRequests/{requestId} {
       function validRequest() {

@@ -1,3 +1,4 @@
+import { EventAttendance } from '../components/EventAttendance';
 import { EventInvitePicker } from '../components/EventInvitePicker';
 import { useI18n } from "../lib/preferences";
 import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react';
@@ -19,6 +20,7 @@ import { KakaoCalendarButton } from '../components/KakaoCalendar';
 import { CalendarConnectionButton } from '../components/CalendarConnectionButton';
 import { MvpVoting } from '../components/MvpVoting';
 import { googleCalendarIsCurrent, googleInviteRoster } from '../lib/google-calendar';
+import { hasAttendanceEnded as eventHasEnded } from '../lib/attendance';
 import { mvpWindow } from '../lib/mvp';
 import { MonthGrid, MonthNavigation } from './ScheduleGrid';
 import { useDraftClose } from '../components/useDraftClose';
@@ -26,7 +28,6 @@ import { saveFile } from '../native/files';
 import './schedule.css';
 import './calendar-mobile.css';
 const EventSms = lazy(() => import('../components/EventSms').then(module => ({ default: module.EventSms })));
-const eventHasEnded = (event: MoimEvent, now: number) => Date.parse(`${event.date}T${event.end}:00+09:00`) <= now;
 export function Calendar() {
     const { t } = useI18n();
     const app = useApp();
@@ -242,6 +243,7 @@ function EventDetail({ event, onClose, onMvp, onEdit, onDelete }: {
           return <div key={rsvp.id}><Avatar member={member} name={name} size={34}/><span>{name}</span></div>;
       })}</div>}
     </section>
+    {app.isAdmin && eventHasEnded(event, app.now) && <EventAttendance key={`attendance-${event.id}`} event={event} rsvps={rsvps}/>}
     <MvpVoting key={event.id} event={event} onOpenDetails={onMvp}/>
   </Modal>
   {app.isAdmin && locationOpen && <EventLocationEditor key={event.id} event={event} onClose={() => setLocationOpen(false)}/>}

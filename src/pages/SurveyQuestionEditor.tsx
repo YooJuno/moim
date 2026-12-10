@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { KeyboardEvent, PointerEvent } from 'react';
 import { GripVertical, Plus, Save, Trash2 } from 'lucide-react';
-import { Button, IconButton, Modal } from '../components/ui';
+import { Button, Field, IconButton, Modal } from '../components/ui';
 import { useDraftClose } from '../components/useDraftClose';
 import { useI18n } from '../lib/preferences';
 import { uid } from '../lib/utils';
@@ -21,14 +21,16 @@ interface DragSession {
 }
 interface DropGuide { key: string; before?: string; atEnd: boolean }
 
-export function SurveyQuestionEditor({ questions, busy, canSave, responsesStarted, onSave, onClose }: {
-  questions: SurveyQuestion[]; busy: boolean; canSave: boolean; responsesStarted: boolean;
-  onSave: (questions: SurveyQuestion[], changesList: boolean) => void; onClose: () => void;
+export function SurveyQuestionEditor({ questions, busy, canSave, responsesStarted, documentTitle, creating, onSave, onClose }: {
+  questions: SurveyQuestion[]; busy: boolean; canSave: boolean; responsesStarted?: boolean;
+  documentTitle?: string; creating?: boolean;
+  onSave: (questions: SurveyQuestion[], changesList: boolean, title?: string) => void; onClose: () => void;
 }) {
   const { t } = useI18n();
   const formId = useId();
   const keyboardHintId = useId();
   const [draft, setDraft] = useState(() => questions.map((question, index) => ({ ...question, key: `question-${index}` })));
+  const [title, setTitle] = useState(documentTitle ?? '');
   const [guide, setGuide] = useState<DropGuide | null>(null);
   const [announcement, setAnnouncement] = useState('');
   const rows = useRef<HTMLOListElement>(null);
@@ -36,9 +38,10 @@ export function SurveyQuestionEditor({ questions, busy, canSave, responsesStarte
   const focus = useRef<{key: string; target: 'input' | '.survey-editor-grip'} | null>(null);
   const edited = draft.map(({ title, prompt }) => ({ title: title.trim(), prompt: prompt.trim() }));
   const changesList = draft.length !== questions.length || draft.some((row, index) => row.key !== `question-${index}`);
-  const dirty = changesList || !sameSurveyQuestions(edited, questions);
+  const dirty = changesList || !sameSurveyQuestions(edited, questions) || title.trim() !== (documentTitle ?? '');
   const editable = canSave && !busy;
-  const saveEnabled = editable && !guide && dirty && edited.every(row => row.title && row.prompt);
+  const saveEnabled = editable && !guide && dirty && (documentTitle === undefined || title.trim())
+    && edited.every(row => row.title && row.prompt);
   const close = useDraftClose(dirty, busy, onClose);
 
   useLayoutEffect(() => {
@@ -153,7 +156,7 @@ export function SurveyQuestionEditor({ questions, busy, canSave, responsesStarte
     move(key, index, index + (event.key === 'ArrowUp' ? -1 : 1), true);
   }
 
-  return <><Modal title={t('질문 편집')} className="survey-editor-dialog" busy={busy}
+  return <><Modal title={t(creating ? '설문 만들기' : '질문 편집')} className="survey-editor-dialog" busy={busy}
     onClose={() => drag.current ? stopDrag() : close.close()} footer={
       <div className="survey-editor-actions">
         <Button size="sm" variant="secondary" icon={Plus} disabled={!editable || !!guide || draft.length >= MAX_SURVEY_QUESTIONS}
@@ -167,8 +170,10 @@ export function SurveyQuestionEditor({ questions, busy, canSave, responsesStarte
     }>
     <form id={formId} className="survey-editor" onSubmit={event => {
       event.preventDefault();
-      if (saveEnabled) onSave(edited, changesList);
+      if (saveEnabled) onSave(edited, changesList, documentTitle === undefined ? undefined : title.trim());
     }}>
+      {documentTitle !== undefined && <Field label={t('설문 제목')} required><input value={title} onChange={event => setTitle(event.target.value)}
+        maxLength={100} disabled={!editable} required autoFocus={creating}/></Field>}
       <span id={keyboardHintId} className="sr-only">{t('위아래 방향키로 순서를 바꿀 수 있어요.')}</span>
       <span className="sr-only" role="status">{announcement}</span>
       <ol ref={rows} role="list" className="survey-editor-list" data-drop-last={guide?.atEnd || undefined}>

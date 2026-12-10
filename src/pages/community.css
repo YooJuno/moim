@@ -36,16 +36,7 @@
 
 .board-detail-body a { color: var(--blue-text); text-decoration: underline; text-underline-offset: 3px; overflow-wrap: anywhere; }
 
-.board-survey-link { display: flex; align-items: center; gap: 10px; min-height: 61px; padding: 8px 16px; border-bottom: 1px solid var(--line); color: var(--text); }
-.board-survey-link:hover { background: var(--surface-f7f9fc); }
-.board-survey-link:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
-.board-survey-link > div { flex: 1; min-width: 0; }
-.board-survey-link > div > span { color: var(--text-6b7684); font-size: 11px; }
-.board-survey-link h3 { margin: 2px 0 0; font-size: 15px; }
-.board-survey-link > svg { flex-shrink: 0; color: var(--blue-text); }
 @media (max-width: 680px) {
-  .board-survey-link { gap: 8px; padding-inline: 10px; }
-  .board-survey-link > .board-post-icon { display: grid; width: 34px; height: 34px; }
 }
 
 .member-summary-icon.neutral {
@@ -100,3 +91,6 @@
   .member-membership-filter { height: 40px; }
   .member-email { font-size: 9px; }
 }
+
+.board-header-actions { display: flex; align-items: center; gap: 8px; }
+.board-list > a.board-post-row { text-decoration: none; }

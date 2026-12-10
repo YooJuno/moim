@@ -1,3 +1,4 @@
+import type { AttendanceSession } from './attendance';
 import type { BankTransaction } from './bank-import';
 import type { Timestamp } from 'firebase/firestore';
 export type Role = 'leader' | 'treasurer' | 'member';
@@ -24,7 +25,7 @@ export interface BallotOption { id: string; label: string; detail?: string; menu
 export interface EventBallot { id: string; eventId: string; kind: 'venue' | 'mvp'; title: string; options: BallotOption[]; optionIds: string[]; status: 'open' | 'closed' | 'confirmed'; creatorId: string; createdAt: string; updatedAt: string; selectedOptionId?: string }
 export interface BallotResponse { id: string; ballotId: string; eventId: string; memberId: string; optionId: string; updatedAt: string }
 export interface MvpVote { id: string; eventId: string; memberId: string; candidateId: string; updatedAt: string }
-export interface AppData { places: SavedPlace[]; mvpVotes: MvpVote[]; ballots: EventBallot[]; ballotResponses: BallotResponse[]; ledger: LedgerEntry[]; settings: Settings; members: Member[]; profiles: Profile[]; posts: Post[]; comments: Comment[]; polls: Poll[]; votes: Vote[]; events: MoimEvent[]; rsvps: Rsvp[] }
+export interface AppData { attendance: AttendanceSession[]; places: SavedPlace[]; mvpVotes: MvpVote[]; ballots: EventBallot[]; ballotResponses: BallotResponse[]; ledger: LedgerEntry[]; settings: Settings; members: Member[]; profiles: Profile[]; posts: Post[]; comments: Comment[]; polls: Poll[]; votes: Vote[]; events: MoimEvent[]; rsvps: Rsvp[] }
 export interface AppContextValue extends AppData {
   now: number;
   routeDataReady: boolean;
@@ -55,5 +56,6 @@ export interface AppContextValue extends AppData {
   saveEvent: (event: MoimEvent, editing?: boolean) => Promise<void>; deleteEvent: (id: string) => Promise<void>; saveRsvp: (eventId: string, status: Rsvp['status']) => Promise<void>;
   updateEventLocation: (eventId: string, location: string) => Promise<void>;
   addEventAttendee: (eventId: string, memberId: string) => Promise<void>;
+  saveAttendance: (eventId: string, attendees: string[], revision: number) => Promise<void>;
   uploadImages: (files: File[]) => Promise<string[]>; resetDemo: () => void;
 }

@@ -8,10 +8,17 @@ export const YEAR_END_NOTICE_END = Date.parse('2026-12-13T00:00:00+09:00');
 export const MAX_SURVEY_QUESTIONS = 12;
 export const MIN_SURVEY_RESULTS = 3;
 
-export function isYearEndSurveyRoute(pathname: string, search: string): boolean {
-  if (pathname !== '/board') return false;
+export function boardSurveyPath(id: string): string {
+  return id === YEAR_END_OFFICIAL_SURVEY_ID ? YEAR_END_SURVEY_PATH : `/board?survey=${encodeURIComponent(id)}`;
+}
+
+export function boardSurveyId(pathname: string, search: string): string | null {
+  if (pathname !== '/board') return null;
   const params = new URLSearchParams(search);
-  return !params.has('post') && params.getAll('survey').length === 1 && params.get('survey') === YEAR_END_SURVEY_ID;
+  if (params.has('post') || params.getAll('survey').length !== 1) return null;
+  const id = params.get('survey');
+  if (id === YEAR_END_SURVEY_ID) return YEAR_END_OFFICIAL_SURVEY_ID;
+  return id && /^survey-[0-9a-f-]{36}$/.test(id) ? id : null;
 }
 
 export interface SurveyQuestion {
@@ -26,6 +33,8 @@ export function sameSurveyQuestions(first: SurveyQuestion[], second: SurveyQuest
 
 export interface YearEndSurvey {
   status: 'draft' | 'open' | 'closed';
+  title?: string;
+  createdAt?: string;
   revision: number;
   questions: SurveyQuestion[];
   candidates: Record<string, string>;

@@ -72,6 +72,7 @@ export function createDemoData(): AppData {
       {id:'poll-last_m-jun',pollId:'poll-last',memberId:'m-jun',slotIds:['old1'],updatedAt:time(-6)},
       {id:'poll-last_m-seo',pollId:'poll-last',memberId:'m-seo',slotIds:['old1','old2'],updatedAt:time(-6)},
     ],
+    attendance: [],
     events: [
       {id:'event-coffee',title:'커피 한 잔, 함께해요',description:'가볍게 커피 마시며 다음 달에 하고 싶은 것들을 이야기해요.',date:date(3),start:'14:00',end:'16:00',location:'연남동 · 카페 레이어드',creatorId:DEMO_USER_ID,createdAt:time(-4)},
       {id:'event-walk',title:'서울숲 가을 산책',description:'서울숲 입구에서 만나요. 편한 신발과 따뜻한 겉옷을 챙겨주세요.',date:date(10),start:'15:00',end:'18:00',location:'서울숲 · 방문자센터 앞',creatorId:DEMO_USER_ID,createdAt:time(-2)},

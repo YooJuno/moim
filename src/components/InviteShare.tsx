@@ -9,12 +9,12 @@ import { Button, Modal, useToast } from './ui';
 import './invite-share.css';
 import { isNativeApp, shareOrigin } from '../native/platform';
 import { mvpVotePath } from '../lib/share-target';
-import { YEAR_END_SURVEY_PATH } from '../lib/year-end-survey';
+import { boardSurveyPath } from '../lib/year-end-survey';
 const ShareQr = lazy(() => import('./ShareQr').then(module => ({default:module.ShareQr})));
 type InviteShareProps = {onClose: () => void} & (
     {event: MoimEvent; mvp?: boolean; poll?: never; survey?: never} |
     {poll: Poll; event?: never; mvp?: never; survey?: never} |
-    {survey: true; event?: never; poll?: never; mvp?: never} |
+    {survey: { id: string; title: string }; event?: never; poll?: never; mvp?: never} |
     {event?: never; poll?: never; mvp?: never; survey?: never}
 );
 export function InviteShare({ event, poll, mvp, survey, onClose }: InviteShareProps) {
@@ -27,8 +27,8 @@ export function InviteShare({ event, poll, mvp, survey, onClose }: InviteSharePr
     const [kakaoFailed, setKakaoFailed] = useState(false);
     const input = useRef<HTMLInputElement>(null);
     const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-    const url = new URL(survey ? YEAR_END_SURVEY_PATH : poll ? `/polls?poll=${encodeURIComponent(poll.id)}` : event ? (mvp ? mvpVotePath(event.id) : `/calendar?event=${encodeURIComponent(event.id)}`) : '/', shareOrigin()).href;
-    const surveyTitle = survey ? t('2026 연말 설문') : undefined;
+    const url = new URL(survey ? boardSurveyPath(survey.id) : poll ? `/polls?poll=${encodeURIComponent(poll.id)}` : event ? (mvp ? mvpVotePath(event.id) : `/calendar?event=${encodeURIComponent(event.id)}`) : '/', shareOrigin()).href;
+    const surveyTitle = survey?.title;
     const title = mvp ? `${event?.title} · ${t('MVP 투표')}` : `${settings.name}${surveyTitle || poll || event ? ` · ${surveyTitle ?? poll?.title ?? event?.title}` : ''}`;
     const dates = poll ? [...new Set(poll.slots.map(slot => slot.date))].sort() : [];
     const dateRange = dates.length ? `${formatDate(dates[0])}${dates.length > 1 ? `–${formatDate(dates.at(-1)!)}` : ''}` : '';
