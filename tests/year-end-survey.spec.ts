@@ -29,11 +29,15 @@ test('test responses do not lock the official ballot and the first real response
   await editor.getByRole('button', { name: '질문 추가', exact: true }).click();
   await editor.getByRole('group', { name: '질문 6', exact: true }).getByLabel('제목').fill('팀워크상');
   await editor.getByRole('group', { name: '질문 6', exact: true }).getByLabel('질문', { exact: true }).fill('동료를 가장 잘 챙긴 사람은?');
+  await editor.getByRole('button', { name: '질문 6 순서 이동' }).press('ArrowUp');
+  await expect(editor.getByRole('button', { name: '질문 5 순서 이동' })).toBeFocused();
+  await expect(editor.getByRole('group', { name: '질문 5', exact: true }).getByLabel('제목')).toHaveValue('팀워크상');
   await editor.getByRole('button', { name: '저장', exact: true }).click();
   await expect(preview).toContainText('성장왕 2026');
   await expect(preview).not.toContainText('체력왕');
   await page.reload();
   await expect(preview).toContainText('팀워크상');
+  await expect(preview.locator('.survey-question').nth(4).getByRole('heading', { name: '팀워크상', exact: true })).toBeVisible();
   await page.getByRole('button', { name: '투표 시작', exact: true }).click();
 
   await expect(choices).toHaveCount(6);
@@ -96,3 +100,43 @@ test('the home notice disappears at Sunday midnight in Korea while the Board lin
   await page.goto('/board?category=notice');
   await expect(page.getByRole('link', { name: /2026 연말 설문/ })).toBeVisible();
 });
+
+
+for (const touch of [false, true]) {
+  test.describe(touch ? 'touch reorder' : 'mouse reorder', () => {
+    test.use({ viewport: touch ? { width: 390, height: 500 } : { width: 1100, height: 920 },
+      hasTouch: touch, isMobile: touch });
+    test('dragging a question reorders it and saves the new order', async ({ page, context }) => {
+      await page.goto(surveyPath);
+      await page.getByRole('button', { name: '설문 관리', exact: true }).click();
+      await page.getByRole('menuitem', { name: '질문 편집', exact: true }).click();
+      const editor = page.getByRole('dialog', { name: '질문 편집' });
+      const grip = editor.getByRole('button', { name: '질문 1 순서 이동' });
+      const handle = (await grip.boundingBox())!;
+      const x = handle.x + handle.width / 2;
+      const y = handle.y + handle.height / 2;
+      if (touch) {
+        const body = editor.locator('.modal-body');
+        const bounds = (await body.boundingBox())!;
+        const end = bounds.y + bounds.height - 8;
+        const client = await context.newCDPSession(page);
+        await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+        await client.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: end }] });
+        await expect.poll(() => body.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThan(4);
+        await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      } else {
+        const third = (await editor.getByRole('group', { name: '질문 3', exact: true }).boundingBox())!;
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+        await page.mouse.move(x, third.y + third.height - 6, { steps: 10 });
+        await page.mouse.up();
+      }
+      const position = touch ? 6 : 3;
+      await expect(editor.getByRole('group', { name: `질문 ${position}`, exact: true }).getByLabel('제목')).toHaveValue('성장왕');
+      await editor.getByRole('button', { name: '저장', exact: true }).click();
+      await page.reload();
+      const preview = page.getByRole('region', { name: '설문 질문' });
+      await expect(preview.locator('.survey-question').nth(position - 1).getByRole('heading', { name: '성장왕', exact: true })).toBeVisible();
+    });
+  });
+}
