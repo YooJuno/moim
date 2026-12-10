@@ -1,9 +1,9 @@
 import { useI18n } from "../lib/preferences";
 import { ListMore, useListLimit } from '../components/ListMore';
 import { useDraftClose } from '../components/useDraftClose';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
-import { ArrowRight, Camera, FileText, Heart, ImagePlus, MessageCircle, Megaphone, MoreHorizontal, Paperclip, Pencil, Pin, Plus, Search, Send, Trash2, X } from 'lucide-react';
+import { lazy, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { ArrowRight, Camera, ClipboardList, FileText, Heart, ImagePlus, MessageCircle, Megaphone, MoreHorizontal, Paperclip, Pencil, Pin, Plus, Search, Send, Trash2, X } from 'lucide-react';
 import { useApp } from '../lib/store';
 import type { Category, Post } from '../lib/types';
 import { categoryLabels, errorMessage, formatDate, memberName, relativeDate, uid } from '../lib/utils';
@@ -12,12 +12,19 @@ import { attachmentSize, PostAttachments } from '../components/PostAttachments';
 import { MAX_POST_FILES, validatePostFiles } from '../lib/attachments';
 import { MAX_POST_PHOTOS, validatePhotoFile } from '../lib/image-upload';
 import { BYLAWS_NOTICE_BODY_LIMIT, BYLAWS_NOTICE_ID } from '../lib/bylaws-notice';
+import { YEAR_END_NOTICE_START, YEAR_END_SURVEY_ID, YEAR_END_SURVEY_PATH } from '../lib/year-end-survey';
 import './community.css';
+const YearEndSurvey = lazy(() => import('./YearEndSurvey').then(module => ({ default: module.YearEndSurvey })));
 const categoryIcons = { notice: Megaphone, chat: MessageCircle, info: MessageCircle, gallery: Camera };
 const categories: Category[] = ['notice', 'chat', 'gallery'];
 // Keep existing posts and links readable after retiring the info board.
 const boardCategory = (category: string | null) => category === 'info' ? 'chat' : category;
 export function Board() {
+    const [params] = useSearchParams();
+    return params.get('survey') === YEAR_END_SURVEY_ID ? <YearEndSurvey/> : <BoardPosts/>;
+}
+
+function BoardPosts() {
     const { t } = useI18n();
     const app = useApp();
     const [params, setParams] = useSearchParams();
@@ -31,6 +38,9 @@ export function Board() {
     const authors = useMemo(() => new Map(app.members.map(member => [member.id,member])), [app.members]);
     const sorted = useMemo(() => app.posts.slice().sort((a,b) => Number(b.pinned) - Number(a.pinned) || b.createdAt.localeCompare(a.createdAt)), [app.posts]);
     const query = search.trim().toLocaleLowerCase();
+    const yearEndTitle = t('2026 연말 설문');
+    const showSurvey = (app.isAdmin || app.now >= YEAR_END_NOTICE_START) && (category === 'all' || category === 'notice')
+        && (!query || `${yearEndTitle} ${t('익명 설문')}`.toLocaleLowerCase().includes(query));
     const filtered = useMemo(() => sorted.filter(post => (category === 'all' || boardCategory(post.category) === category)
         && (!query || `${post.title} ${post.body} ${authors.get(post.authorId)?.name ?? memberName([],post.authorId)}`.toLocaleLowerCase().includes(query))), [sorted, category, query, authors]);
     const { limit, showMore } = useListLimit(`${category}:${query}`, 24);
@@ -58,7 +68,13 @@ export function Board() {
         <div className="board-gallery-info"><h3>{post.title}</h3><span>{memberName(app.members, post.authorId)}<i>·</i>{relativeDate(post.createdAt)}</span></div>
       </button>)}
     </div> : <div className="card board-list">
-      <div className="board-list-head"><span>{t("이야기 {0}", {"0":filtered.length})}</span><span>{t("최신순")}</span></div>
+      <div className="board-list-head"><span>{t("이야기 {0}", {"0":filtered.length + Number(showSurvey)})}</span><span>{t("최신순")}</span></div>
+      {showSurvey && <Link to={YEAR_END_SURVEY_PATH} className="board-survey-link">
+        <span className="board-post-icon notice"><ClipboardList size={20} aria-hidden="true"/></span>
+        <div><span>{t('공지사항')}</span><h3>{yearEndTitle}</h3></div>
+        <Badge tone="blue">{t('익명 설문')}</Badge>
+        <ArrowRight size={17} aria-hidden="true"/>
+      </Link>}
       {shown.map(post => {
                 const author = authors.get(post.authorId);
                 const Icon = categoryIcons[post.category];
@@ -71,7 +87,7 @@ export function Board() {
             })}
     </div>}
     <ListMore total={filtered.length} limit={limit} onMore={showMore}/>
-    {filtered.length === 0 && <EmptyState icon={category === 'gallery' ? Camera : MessageCircle} title={query ? t("검색 결과가 없어요") : t("게시글이 없어요")} action={query ? <Button variant="secondary" icon={X} onClick={() => setSearch('')}>{t("검색 지우기")}</Button> : app.canParticipate ? <Button icon={Plus} onClick={() => setEditor('new')}>{t("글쓰기")}</Button> : undefined}/>}
+    {filtered.length === 0 && !showSurvey && <EmptyState icon={category === 'gallery' ? Camera : MessageCircle} title={query ? t("검색 결과가 없어요") : t("게시글이 없어요")} action={query ? <Button variant="secondary" icon={X} onClick={() => setSearch('')}>{t("검색 지우기")}</Button> : app.canParticipate ? <Button icon={Plus} onClick={() => setEditor('new')}>{t("글쓰기")}</Button> : undefined}/>}
     {selectedPost && !editor && <PostDetail post={selectedPost} onClose={closePost} onEdit={() => setEditor(selectedPost)}/>}
     {app.canParticipate && editor && <PostEditor post={editor === 'new' ? undefined : editor} initialCategory={category === 'all' ? 'chat' : category} onClose={() => setEditor(null)} onSaved={id => { setEditor(null); openPost(id); }}/>}
   </div>;

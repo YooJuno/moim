@@ -4,6 +4,11 @@
   align-items: start;
   gap: 12px;
 }
+.home-survey-notice { display: flex; align-items: center; gap: 8px; min-height: 44px; margin-bottom: 12px; padding: 5px 12px; border: 1px solid var(--surface-e0eaff); border-radius: 10px; background: var(--surface-edf3ff); color: var(--blue-text); font-size: 13px; }
+.home-survey-notice > strong { flex: 1; }
+.home-survey-notice .home-section-icon { background: transparent; color: inherit; }
+.home-survey-notice:hover { background: var(--surface-e2edff); }
+.home-survey-notice:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 .home-panel {
   min-width: 0;
   padding: 12px 18px;

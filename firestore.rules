@@ -296,6 +296,119 @@ service cloud.firestore {
       allow update: if false;
       allow delete: if active() && (admin() || resource.data.authorId == request.auth.uid);
     }
+    match /yearEndSurveys/{surveyId} {
+      function surveyPath() { return /databases/$(database)/documents/yearEndSurveys/$(surveyId); }
+      function resultPath(part) { return /databases/$(database)/documents/yearEndSurveys/$(surveyId)/results/$(part); }
+      function participationPath(uid) { return /databases/$(database)/documents/yearEndSurveys/$(surveyId)/participation/$(uid); }
+      function knownSurvey() { return surveyId == 'year-end-2026'; }
+      function validQuestion(question) {
+        return question is map && question.keys().hasOnly(['title', 'prompt'])
+          && question.title is string && question.title.size() > 0 && question.title.size() <= 40
+          && question.prompt is string && question.prompt.size() > 0 && question.prompt.size() <= 200;
+      }
+      function validSurvey(survey) {
+        let questions = survey.questions;
+        return survey.keys().hasOnly(['status', 'revision', 'questions', 'candidates'])
+          && survey.status in ['draft', 'open', 'closed'] && survey.revision is int
+          && survey.candidates is map && questions is list && questions.size() in [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+          && validQuestion(questions[0])
+          && (questions.size() < 2 || validQuestion(questions[1]))
+          && (questions.size() < 3 || validQuestion(questions[2]))
+          && (questions.size() < 4 || validQuestion(questions[3]))
+          && (questions.size() < 5 || validQuestion(questions[4]))
+          && (questions.size() < 6 || validQuestion(questions[5]))
+          && (questions.size() < 7 || validQuestion(questions[6]))
+          && (questions.size() < 8 || validQuestion(questions[7]))
+          && (questions.size() < 9 || validQuestion(questions[8]))
+          && (questions.size() < 10 || validQuestion(questions[9]))
+          && (questions.size() < 11 || validQuestion(questions[10]))
+          && (questions.size() < 12 || validQuestion(questions[11]));
+      }
+      function initialized(survey) {
+        return survey.status == 'draft' ? survey.candidates.size() == 0
+          : survey.status == 'open' && survey.candidates.size() > 0
+            && emptyResult('first', survey.revision) && emptyResult('second', survey.revision)
+            && emptyResult('third', survey.revision);
+      }
+      function emptyResult(part, revision) {
+        return getAfter(resultPath(part)).data == {'revision': revision, 'total': 0, 'counts': {}};
+      }
+      function increased(part) {
+        let path = resultPath(part);
+        return getAfter(path).data.total == get(path).data.total + 1;
+      }
+      function eligible(survey) {
+        return active() && survey.status == 'open' && request.auth.uid in survey.candidates;
+      }
+
+      allow get: if knownSurvey() && readable();
+      allow create: if knownSurvey() && admin() && validSurvey(request.resource.data)
+        && request.resource.data.revision == 1 && initialized(request.resource.data);
+      allow update: if knownSurvey() && admin() && (
+        (resource.data.status == 'open' && request.resource.data.status == 'closed'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']))
+        || (validSurvey(request.resource.data) && request.resource.data.revision == resource.data.revision + 1
+          && ((resource.data.status == 'draft' && initialized(request.resource.data))
+            || (resource.data.status == 'open' && request.resource.data.status == 'open'
+              && request.resource.data.candidates == resource.data.candidates
+              && getAfter(resultPath('first')).data.total == 0))));
+
+      match /participation/{uid} {
+        allow get: if knownSurvey() && (admin() || (active() && uid == request.auth.uid));
+        allow list: if knownSurvey() && admin();
+        allow create: if knownSurvey() && signedIn() && uid == request.auth.uid
+          && eligible(getAfter(surveyPath()).data) && request.resource.data == {'submitted': true}
+          && increased('first') && increased('second') && increased('third');
+      }
+
+      match /results/{resultId} {
+        // Per-candidate buckets contain unlinkable random tokens. A fresh receipt and one token per
+        // question must commit together. No tally can be read until voting is irrevocably closed.
+        function addsOneVote(before, after, candidates) {
+          let added = after.values().removeAll(before.values());
+          let vote = added[0];
+          let previous = before.get(vote.id, {'tokens': []}).tokens;
+          let marker = vote.tokens[previous.size()];
+          return added.size() == 1 && vote.keys().hasOnly(['id', 'tokens']) && vote.id in candidates
+            && after.diff(before).affectedKeys() == [vote.id].toSet() && after[vote.id] == vote
+            && marker is string && marker.matches('^[0-9a-f-]{36}$') && !(marker in previous)
+            && vote.tokens == previous.concat([marker]);
+        }
+        function validCounts(before, after, survey, offset, keys) {
+          let size = survey.questions.size();
+          let count = size <= offset ? 0 : size >= offset + 4 ? 4 : size - offset;
+          let candidates = survey.candidates;
+          return after.size() == count
+            && (count < 1 || addsOneVote(before.get(keys[0], {}), after[keys[0]], candidates))
+            && (count < 2 || addsOneVote(before.get(keys[1], {}), after[keys[1]], candidates))
+            && (count < 3 || addsOneVote(before.get(keys[2], {}), after[keys[2]], candidates))
+            && (count < 4 || addsOneVote(before.get(keys[3], {}), after[keys[3]], candidates));
+        }
+        function validPart(survey) {
+          let before = resource.data.counts;
+          let after = request.resource.data.counts;
+          return resultId == 'first' ? validCounts(before, after, survey, 0, ['q1', 'q2', 'q3', 'q4'])
+            : resultId == 'second' ? validCounts(before, after, survey, 4, ['q5', 'q6', 'q7', 'q8'])
+            : validCounts(before, after, survey, 8, ['q9', 'q10', 'q11', 'q12']);
+        }
+        function validSubmit(survey, receipt) {
+          return eligible(survey) && !exists(receipt) && existsAfter(receipt)
+            && request.resource.data.keys().hasOnly(['revision', 'total', 'counts'])
+            && request.resource.data.revision == survey.revision
+            && request.resource.data.total == resource.data.total + 1
+            && validPart(survey);
+        }
+        allow get: if knownSurvey() && resultId in ['first', 'second', 'third'] && admin()
+          && get(surveyPath()).data.status == 'closed' && resource.data.total >= 3;
+        allow create: if knownSurvey() && resultId in ['first', 'second', 'third'] && admin()
+          && (!exists(surveyPath()) || get(surveyPath()).data.status == 'draft')
+          && getAfter(surveyPath()).data.status == 'open'
+          && request.resource.data == {'revision': getAfter(surveyPath()).data.revision, 'total': 0, 'counts': {}};
+        allow update: if knownSurvey() && resultId in ['first', 'second', 'third'] && signedIn()
+          && validSubmit(getAfter(surveyPath()).data, participationPath(request.auth.uid));
+      }
+    }
+
     match /polls/{pollId} {
       allow read: if readable();
       allow create: if pollCreator() && validPoll(request.resource.data, pollId)

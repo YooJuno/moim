@@ -10,6 +10,10 @@ describe('shared poll and event login destinations', () => {
     expect(validSharedDestination('/calendar?event=event-coffee&mvp=1&mvp=0')).toBe(false);
     expect(sharedDestination('/board','?post=group-bylaws&redirect=unrelated')).toBe('/board?post=group-bylaws');
     expect(validSharedDestination('/polls?poll=poll-weekend')).toBe(true);
+    expect(sharedDestination('/board', '?survey=year-end-2026&redirect=x')).toBe('/board?survey=year-end-2026');
+    expect(validSharedDestination('/board?survey=year-end-2026')).toBe(true);
+    expect(validSharedDestination('/polls?survey=year-end-2026')).toBe(false);
+    expect(validSharedDestination('/board?survey=year-end-2026&survey=another')).toBe(false);
   });
   it('rejects arbitrary destinations and ambiguous or invalid IDs', () => {
     for (const value of ['https://evil.test/polls?poll=x', '//evil.test?poll=x', '/profile?poll=x', '/polls?poll=x&poll=y', '/polls?poll=../private', '/polls?poll=x#token', '/polls?poll=x&token=private']) expect(validSharedDestination(value)).toBe(false);

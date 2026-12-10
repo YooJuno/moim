@@ -692,3 +692,58 @@ test('the location editor preserves concurrent event fields and leaders can reco
     expect((await getDoc(doc(db, 'calendarSyncRequests', `${eventId}_${leaderId}`))).data()).toMatchObject({ status: 'pending', eventId });
   });
 });
+
+test('the anonymous year-end notice records participation and reveals totals only at close', async ({ page, browser }) => {
+  const path = '/board?survey=year-end-2026';
+  const records = await Promise.all(['첫 번째 응답자', '두 번째 응답자'].map(async (name, index) => {
+    const email = `year-end-${index}@example.com`;
+    return { email, name, id: await createAccount(email) };
+  }));
+  await environment.withSecurityRulesDisabled(async context => {
+    const db = context.firestore();
+    const batch = writeBatch(db);
+    batch.update(doc(db, 'profiles', leaderId), { language: 'ko' });
+    for (const { id, email, name } of records) {
+      batch.set(doc(db, 'members', id), { id, name, email, role: 'member', status: 'active', canCreatePoll: false, joinedAt: new Date().toISOString() });
+      batch.set(doc(db, 'profiles', id), { id, phone: '010-1234-5678', area: '서울', birthday: '02-20' });
+    }
+    await batch.commit();
+  });
+  await login(page, leaderEmail);
+  await page.goto(path);
+  await expect(page.getByRole('region', { name: '설문 질문' }).locator('.survey-question')).toHaveCount(6);
+  await page.getByRole('button', { name: '설문 시작', exact: true }).click();
+  const awaiting = page.getByRole('region', { name: '미응답자' });
+
+  async function answer(voter: Page, candidate: string) {
+    const choices = voter.locator('.survey-question select');
+    await expect(choices).toHaveCount(6);
+    for (const select of await choices.all()) await select.selectOption({ label: candidate });
+    await voter.getByRole('button', { name: '제출', exact: true }).click();
+    await expect(voter.getByText('응답을 제출했어요.', { exact: true })).toBeVisible();
+  }
+  await answer(page, records[0].name);
+  expect(await page.getByRole('region', { name: '설문 결과' }).count()).toBe(0);
+
+  for (const record of records) {
+    const context = await browser.newContext();
+    try {
+      const voter = await context.newPage();
+      await login(voter, record.email);
+      await voter.goto(path);
+      await answer(voter, records[0].name);
+      await expect(voter.getByRole('region', { name: '미응답자' })).toHaveCount(0);
+      await expect(awaiting.getByText(record.name, { exact: true })).toHaveCount(0);
+      await voter.reload();
+      await expect(voter.getByText('응답을 제출했어요.', { exact: true })).toBeVisible();
+    } finally {
+      await context.close();
+    }
+  }
+  await page.getByRole('button', { name: '설문 마감', exact: true }).click();
+  await page.getByRole('dialog', { name: '설문을 마감할까요?' }).getByRole('button', { name: '마감', exact: true }).click();
+  const result = page.getByRole('region', { name: '설문 결과' });
+  await result.getByText('성장왕', { exact: true }).click();
+  await expect(result.locator('details[open]')).toContainText(records[0].name);
+  await expect(result.locator('details[open]')).toContainText('3표');
+});

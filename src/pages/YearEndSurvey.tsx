@@ -1,0 +1,242 @@
+import { useEffect, useState } from 'react';
+import type { FormEvent } from 'react';
+import { Link } from 'react-router-dom';
+import { Check, ChevronLeft, ChevronRight, ClipboardList, LockKeyhole, Pencil, Play, Plus, Save, Share2, Square, Trash2, Users } from 'lucide-react';
+import { InviteShare } from '../components/InviteShare';
+import { Badge, Button, Field, IconButton, Modal, PageHeader, useToast } from '../components/ui';
+import { useDraftClose } from '../components/useDraftClose';
+import { useI18n } from '../lib/preferences';
+import { useApp } from '../lib/store';
+import { uid } from '../lib/utils';
+import {
+  closeYearEndSurvey, readSurveyTally, saveYearEndSurvey, submitYearEndSurvey,
+  watchOwnSubmission, watchSubmittedMembers, watchYearEndSurvey,
+} from '../lib/year-end-survey-data';
+import { MAX_SURVEY_QUESTIONS, MIN_SURVEY_RESULTS, surveyQuestionKey } from '../lib/year-end-survey';
+import type { SurveyQuestion, SurveyTally, YearEndSurvey as Survey } from '../lib/year-end-survey';
+import './year-end-survey.css';
+
+export function YearEndSurvey() {
+  const { t } = useI18n();
+  const app = useApp();
+  const toast = useToast();
+  const userId = app.user?.id;
+  const [survey, setSurvey] = useState<Survey | null>(null);
+  const [submitted, setSubmitted] = useState<string[] | null>(null);
+  const [ownSubmission, setOwnSubmission] = useState<{ uid: string; submitted: boolean } | null>(null);
+  const [editing, setEditing] = useState<Survey | null>(null);
+  const [sharing, setSharing] = useState(false);
+  const [closing, setClosing] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(false);
+
+  const eligible = app.canParticipate && !!userId && !!survey && Object.hasOwn(survey.candidates, userId);
+  const live = survey?.status === 'open';
+  const locked = survey?.status === 'closed';
+  const canEdit = !!survey && app.isAdmin && (survey.status === 'draft' || (live && submitted?.length === 0));
+  const viewingParticipation = app.isAdmin && (live || locked);
+
+  useEffect(() => watchYearEndSurvey(setSurvey, () => setError(true)), []);
+  useEffect(() => {
+    if (!viewingParticipation) return;
+    return watchSubmittedMembers(setSubmitted, () => setError(true));
+  }, [viewingParticipation]);
+  useEffect(() => {
+    if (!userId || !eligible) return;
+    return watchOwnSubmission(userId, submitted => setOwnSubmission({ uid: userId, submitted }), () => setError(true));
+  }, [eligible, userId]);
+
+  async function save(questions: SurveyQuestion[], start = false) {
+    if (!survey || busy) return;
+    const candidates = start ? Object.fromEntries(app.members
+      .filter(member => member.status === 'active' && !member.removedAt && !member.isRoster)
+      .map(member => [member.id, member.name])) : survey.candidates;
+    if (start && !Object.keys(candidates).length) {
+      toast('참여할 멤버가 없어요.', 'error');
+      return;
+    }
+    setBusy(true);
+    try {
+      await saveYearEndSurvey(survey, {
+        status: start ? 'open' : survey.status, revision: survey.revision + 1, questions, candidates,
+      });
+      setEditing(null);
+      toast(start ? '연말 설문을 열었어요.' : '질문을 저장했어요.');
+    } catch {
+      toast('질문을 저장할 수 없어요. 설문 상태를 확인해 주세요.', 'error');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function close() {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await closeYearEndSurvey();
+      setClosing(false);
+      toast('설문을 마감했어요.');
+    } catch {
+      toast('설문을 마감할 수 없어요. 다시 시도해 주세요.', 'error');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const candidates = Object.entries(survey?.candidates ?? {}).sort((a, b) => a[1].localeCompare(b[1], 'ko'));
+  const missing = submitted && candidates.filter(([id]) => !submitted.includes(id));
+  const personalStatus = ownSubmission?.uid === userId ? ownSubmission?.submitted : undefined;
+
+  return <div className="page board-page survey-page">
+    <PageHeader title={t('2026 연말 설문')} action={<Link to="/board?category=notice" className="survey-back">
+      <ChevronLeft size={17} aria-hidden="true"/>{t('공지사항')}
+    </Link>}/>
+
+    {error && <p className="survey-feedback" role="alert">{t('설문을 불러오지 못했어요. 새로고침해 주세요.')}</p>}
+    {!error && !survey && <p className="survey-feedback" role="status">{t('불러오는 중')}</p>}
+    {!error && survey && <>
+      <div className="survey-toolbar">
+        <div><Badge tone="blue"><LockKeyhole size={12} aria-hidden="true"/>{t('익명 설문')}</Badge>
+          <Badge tone={live ? 'green' : 'gray'}>{t(live ? '진행 중' : locked ? '마감' : app.isAdmin ? '초안' : '시작 전')}</Badge></div>
+        <div>
+          {canEdit && <IconButton label={t('질문 편집')} icon={Pencil} disabled={busy} onClick={() => setEditing(survey)}/>}
+          {live && app.canParticipate && <IconButton label={t('설문 공유')} icon={Share2} onClick={() => setSharing(true)}/>}
+          {app.isAdmin && survey.status === 'draft' && <Button size="sm" icon={Play} loading={busy} onClick={() => void save(survey.questions, true)}>{t('설문 시작')}</Button>}
+          {app.isAdmin && live && <IconButton label={t('설문 마감')} icon={Square} disabled={busy} onClick={() => setClosing(true)}/>}
+        </div>
+      </div>
+
+      {app.isAdmin && survey.status === 'draft' && <section className="card survey-questions" aria-label={t('설문 질문')}>
+        {survey.questions.map((question, index) => <div className="survey-question" key={index}><strong>{question.title}</strong><p>{question.prompt}</p></div>)}
+      </section>}
+      {!app.isAdmin && survey.status === 'draft' && <p className="survey-feedback">{t('아직 설문 시작 전이에요.')}</p>}
+
+      {live && (personalStatus === true ? <p className="survey-feedback survey-success"><Check size={19}/>{t('응답을 제출했어요.')}</p>
+        : eligible && personalStatus === false && userId
+          ? <SurveyForm key={`${userId}:${survey.revision}`} survey={survey} candidates={candidates} userId={userId}
+              onSubmitted={() => setOwnSubmission({ uid: userId, submitted: true })}/>
+          : <p className="survey-feedback">{t(eligible ? '불러오는 중' : '설문 시작 당시 승인된 멤버만 참여할 수 있어요.')}</p>)}
+      {locked && !app.isAdmin && <p className="survey-feedback">{t('설문이 마감됐어요.')}</p>}
+
+      {viewingParticipation && missing && <section className="card survey-admin" aria-label={t('미응답자')}>
+        <h2><Users size={17} aria-hidden="true"/>{t('미응답자')} <span>{missing.length}</span></h2>
+        {missing.length > 0
+          ? <ul>{missing.map(([id, name]) => <li key={id}>{name}</li>)}</ul>
+          : <p>{t('모두 응답했어요.')}</p>}
+      </section>}
+      {locked && app.isAdmin && submitted && <SurveyResults survey={survey} total={submitted.length}/>}
+
+      {app.isAdmin && editing && <SurveyEditor questions={editing.questions} busy={busy} canSave={canEdit && editing.revision === survey.revision}
+        onSave={questions => void save(questions)} onClose={() => setEditing(null)}/>}
+      {sharing && live && <InviteShare survey onClose={() => setSharing(false)}/>}
+      {closing && live && <Modal title={t('설문을 마감할까요?')} busy={busy} onClose={() => setClosing(false)}
+        footer={<><Button variant="secondary" disabled={busy} onClick={() => setClosing(false)}>{t('취소')}</Button>
+          <Button variant="danger" icon={Square} loading={busy} onClick={() => void close()}>{t('마감')}</Button></>}>
+        <p className="muted">{t('마감한 설문은 다시 열 수 없어요.')}</p>
+      </Modal>}
+    </>}
+  </div>;
+}
+
+function SurveyForm({ survey, candidates, userId, onSubmitted }: {
+  survey: Survey; candidates: [string, string][]; userId: string; onSubmitted: () => void;
+}) {
+  const { t } = useI18n();
+  const toast = useToast();
+  const [choices, setChoices] = useState(() => survey.questions.map(() => ''));
+  const [busy, setBusy] = useState(false);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (busy || choices.some(id => !id)) return;
+    setBusy(true);
+    try {
+      await submitYearEndSurvey(survey, userId, choices);
+      onSubmitted();
+    } catch {
+      toast('응답을 제출할 수 없어요. 설문 상태를 확인해 주세요.', 'error');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <form className="card survey-questions" onSubmit={event => void submit(event)}>
+    {survey.questions.map((question, index) => <div className="survey-question" key={index}>
+      <label htmlFor={`survey-question-${index}`}><strong>{question.title}</strong><span className="survey-prompt">{question.prompt}</span></label>
+      <select id={`survey-question-${index}`} value={choices[index]} required disabled={busy}
+        onChange={event => {
+          const value = event.target.value;
+          setChoices(current => current.map((choice, position) => position === index ? value : choice));
+        }}>
+        <option value="">{t('멤버 선택')}</option>
+        {candidates.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+      </select>
+    </div>)}
+    <div className="survey-submit">
+      <span>{t('응답은 한 번만 제출할 수 있어요.')}</span>
+      <Button type="submit" icon={Check} disabled={choices.some(id => !id)} loading={busy}>{t('제출')}</Button>
+    </div>
+  </form>;
+}
+
+function SurveyEditor({ questions, busy, canSave, onSave, onClose }: {
+  questions: SurveyQuestion[]; busy: boolean; canSave: boolean; onSave: (questions: SurveyQuestion[]) => void; onClose: () => void;
+}) {
+  const { t } = useI18n();
+  const [draft, setDraft] = useState(() => questions.map(question => ({ ...question, key: uid() })));
+  const edited = draft.map(row => ({ title: row.title.trim(), prompt: row.prompt.trim() }));
+  const close = useDraftClose(JSON.stringify(edited) !== JSON.stringify(questions), busy, onClose);
+  function change(key: string, field: 'title' | 'prompt', value: string) {
+    setDraft(rows => rows.map(row => row.key === key ? { ...row, [field]: value } : row));
+  }
+
+  return <><Modal title={t('질문 편집')} busy={busy} onClose={close.close} footer={
+    <Button type="submit" form="year-end-questions" iconOnly icon={Save} loading={busy}
+      disabled={!canSave || draft.some(row => !row.title.trim() || !row.prompt.trim())}>{t('저장')}</Button>
+  }>
+    <form id="year-end-questions" className="survey-editor" onSubmit={event => {
+      event.preventDefault();
+      if (canSave && !busy && draft.every(row => row.title.trim() && row.prompt.trim())) {
+        onSave(edited);
+      }
+    }}>
+      {draft.map((row, index) => <fieldset key={row.key}>
+        <legend>{t('질문 {0}', { '0': index + 1 })}</legend>
+        <Field label={t('제목')}><input maxLength={40} required value={row.title} onChange={event => change(row.key, 'title', event.target.value)}/></Field>
+        <Field label={t('질문')}><textarea maxLength={200} required rows={2} value={row.prompt} onChange={event => change(row.key, 'prompt', event.target.value)}/></Field>
+        <IconButton label={t('질문 {0} 삭제', { '0': index + 1 })} icon={Trash2} disabled={draft.length === 1 || busy}
+          onClick={() => setDraft(rows => rows.filter(item => item.key !== row.key))}/>
+      </fieldset>)}
+      <Button size="sm" variant="secondary" icon={Plus} disabled={draft.length >= MAX_SURVEY_QUESTIONS || busy}
+        onClick={() => setDraft(rows => [...rows, { key: uid(), title: '', prompt: '' }])}>{t('질문 추가')}</Button>
+      {!canSave && <p className="muted" role="status">{t('설문이 변경되었어요. 편집을 닫고 다시 열어 주세요.')}</p>}
+    </form>
+  </Modal>{close.confirmation}</>;
+}
+
+function SurveyResults({ survey, total }: { survey: Survey; total: number }) {
+  const { t } = useI18n();
+  const [result, setResult] = useState<SurveyTally | null>(null);
+  const [error, setError] = useState(false);
+  useEffect(() => {
+    if (total < MIN_SURVEY_RESULTS) return;
+    let current = true;
+    void readSurveyTally().then(value => { if (current) setResult(value); }, () => { if (current) setError(true); });
+    return () => { current = false; };
+  }, [total]);
+
+  return <section className="card survey-admin" aria-label={t('설문 결과')}>
+    <h2><ClipboardList size={17} aria-hidden="true"/>{t('설문 결과')}</h2>
+    {total < MIN_SURVEY_RESULTS ? <p>{t('응답이 3명 이상일 때 집계를 볼 수 있어요.')}</p>
+      : error ? <p role="alert">{t('집계를 불러오지 못했어요.')}</p>
+      : !result ? <p role="status">{t('불러오는 중')}</p>
+      : <div className="survey-results">{survey.questions.map((question, index) => {
+        const votes = Object.values(result.counts[surveyQuestionKey(index)] ?? {})
+          .sort((a, b) => b.count - a.count || survey.candidates[a.id].localeCompare(survey.candidates[b.id], 'ko'));
+        return <details key={index}>
+          <summary>{question.title}<ChevronRight size={16} aria-hidden="true"/></summary>
+          <ol>{votes.map(({ id, count }) => <li key={id}><span>{survey.candidates[id]}</span><strong>{t('{0}표', { '0': count })}</strong></li>)}</ol>
+        </details>;
+      })}</div>}
+  </section>;
+}

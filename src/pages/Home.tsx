@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, Cake, CalendarDays, Check, ChevronRight, Clock3, ListChecks, MapPin, Users } from 'lucide-react';
+import { ArrowRight, Cake, CalendarDays, Check, ChevronRight, ClipboardList, Clock3, ListChecks, MapPin, Users } from 'lucide-react';
 import { MapLinks } from '../components/MapLinks';
 import { Avatar, PageHeader } from '../components/ui';
 import { useApp } from '../lib/store';
@@ -9,6 +9,7 @@ import { formatDate, formatTime, today } from '../lib/utils';
 import { upcomingBirthdays } from '../lib/birthdays';
 import { addressForMap } from '../lib/map-links';
 import { sortOpenPolls } from '../lib/poll-list';
+import { YEAR_END_NOTICE_END, YEAR_END_NOTICE_START, YEAR_END_SURVEY_PATH } from '../lib/year-end-survey';
 import './home.css';
 
 export function Home() {
@@ -34,6 +35,11 @@ export function Home() {
 
   return <div className="page home-page">
     <PageHeader tourId="home" title={app.settings.name}/>
+    {app.now >= YEAR_END_NOTICE_START && app.now < YEAR_END_NOTICE_END && <Link className="home-survey-notice" to={YEAR_END_SURVEY_PATH}>
+      <span className="home-section-icon"><ClipboardList size={17} aria-hidden="true"/></span>
+      <strong>{t('2026 연말 설문')}</strong>
+      <ChevronRight size={18} aria-hidden="true"/>
+    </Link>}
 
     <div className="home-dashboard">
       <section className="home-panel home-polls-panel" aria-label={t('진행 중인 투표')}>

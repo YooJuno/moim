@@ -1,8 +1,9 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import { assertFails, assertSucceeds, initializeTestEnvironment } from '@firebase/rules-unit-testing';
 import type { RulesTestEnvironment } from '@firebase/rules-unit-testing';
-import { Bytes, collection, deleteDoc, deleteField, doc, getDoc, getDocs, query, setDoc, serverTimestamp, Timestamp, updateDoc, where, writeBatch } from 'firebase/firestore';
+import { arrayUnion, Bytes, collection, deleteDoc, deleteField, doc, getDoc, getDocs, increment, query, setDoc, serverTimestamp, Timestamp, updateDoc, where, writeBatch } from 'firebase/firestore';
 
 const enabled=Boolean(process.env.FIRESTORE_EMULATOR_HOST);
 let environment: RulesTestEnvironment;
@@ -51,6 +52,78 @@ describe.skipIf(!enabled)('Firebase access boundaries',()=>{
     });
   });
   afterAll(async()=>{await environment?.cleanup();});
+
+  it('keeps survey participation separate from totals and accepts exactly one complete ballot per active member', async () => {
+    const path = 'yearEndSurveys/year-end-2026';
+    const leader = client('leader'), voter = client('member'), newcomer = client('creator');
+    const candidates = { leader: '회장', member: '멤버', creator: '신규', pending: '대기' };
+    // Exercise the largest allowed ballot and an edit with a stale concurrent ballot.
+    const questions = Array.from({length: 12}, (_, index) => ({ title: `질문 ${index + 1}`, prompt: '누구인가요?' }));
+    const survey = { status: 'open', revision: 1, candidates, questions };
+    const publish = writeBatch(leader);
+    publish.set(doc(leader, path), survey);
+    const parts = ['first', 'second', 'third'];
+    for (const part of parts) publish.set(doc(leader, path, 'results', part), { revision: 1, total: 0, counts: {} });
+    await assertSucceeds(publish.commit());
+    await assertSucceeds(updateDoc(doc(leader, path), { revision: 2, questions }));
+    const changes = (id: string, total = 12) => Object.fromEntries(Array.from({length: total}, (_, index) =>
+      [`q${index + 1}`, { [id]: { id, tokens: arrayUnion(randomUUID()) } }]));
+    function submit(db: ReturnType<typeof client>, uid: string, counts: object, revision = 2, omitLast = false) {
+      const batch = writeBatch(db);
+      batch.set(doc(db, path, 'participation', uid), { submitted: true });
+      for (const [partIndex, part] of parts.entries()) {
+        if (omitLast && part === 'third') continue;
+        const offset = partIndex * 4;
+        const shard = Object.fromEntries(Object.entries(counts).filter(([id]) => {
+          const index = Number(id.slice(1));
+          return index > offset && index <= offset + 4;
+        }));
+        batch.set(doc(db, path, 'results', part), { revision, total: increment(1), counts: shard }, { merge: true });
+      }
+      return batch.commit();
+    }
+    await assertFails(getDoc(doc(leader, path, 'results/first')));
+    await assertFails(getDoc(doc(voter, path, 'results/first')));
+    await assertFails(getDocs(collection(voter, path, 'participation')));
+    await assertFails(setDoc(doc(voter, path, 'participation/member'), { submitted: true }));
+    await assertFails(submit(voter, 'member', changes('creator'), 1));
+    await assertFails(submit(voter, 'member', changes('not-a-candidate')));
+    await assertFails(submit(voter, 'member', changes('creator', 11)));
+    await assertFails(submit(voter, 'member', changes('creator'), 2, true));
+    await assertFails(submit(client('pending'), 'pending', changes('creator')));
+    const tampered = { ...changes('creator'), q1: { creator: {id: 'creator', tokens: arrayUnion(randomUUID(), randomUUID())} } };
+    await assertFails(submit(voter, 'member', tampered));
+    const double = { ...changes('creator'), q1: { creator: {id: 'creator', tokens: arrayUnion(randomUUID())}, leader: {id:'leader', tokens:arrayUnion(randomUUID())} } };
+    await assertFails(submit(voter, 'member', double));
+    await assertSucceeds(submit(voter, 'member', changes('creator')));
+    await assertFails(submit(voter, 'member', changes('creator')));
+    await assertFails(getDoc(doc(newcomer, path, 'participation/member')));
+    await assertFails(updateDoc(doc(leader, path), { revision: 3, questions: questions.slice(0, 11) }));
+    expect((await assertSucceeds(getDocs(collection(leader, path, 'participation')))).docs[0].data()).toEqual({ submitted: true });
+    await Promise.all([assertSucceeds(submit(newcomer, 'creator', changes('creator'))), assertSucceeds(submit(leader, 'leader', changes('member')))]);
+    await assertFails(getDoc(doc(leader, path, 'results/first')));
+    await assertSucceeds(updateDoc(doc(leader, path), { status: 'closed' }));
+    for (const part of parts) {
+      const result = (await assertSucceeds(getDoc(doc(leader, path, 'results', part)))).data();
+      expect(result?.total).toBe(3);
+      expect(Object.keys(result?.counts ?? {})).toHaveLength(4);
+      for (const counts of Object.values(result?.counts ?? {}) as Record<string, {id: string; tokens: string[]}>[]) {
+        expect(Object.keys(counts).sort()).toEqual(['creator', 'member']);
+        expect(counts.creator.tokens).toHaveLength(2);
+        expect(counts.member.tokens).toHaveLength(1);
+      }
+    }
+    await assertFails(getDoc(doc(voter, path, 'results/first')));
+    await assertFails(updateDoc(doc(leader, path), { status: 'open', revision: 3 }));
+  });
+
+  it('hides a closed survey aggregate with fewer than three respondents', async () => {
+    await environment.withSecurityRulesDisabled(async ctx => {
+      await setDoc(doc(ctx.firestore(), 'yearEndSurveys/year-end-2026'), { status: 'closed' });
+      await setDoc(doc(ctx.firestore(), 'yearEndSurveys/year-end-2026/results/first'), { total: 2 });
+    });
+    await assertFails(getDoc(doc(client('leader'), 'yearEndSurveys/year-end-2026/results/first')));
+  });
 
   it('allows a member with no email to register only their verified sign-in email', async () => {
     await environment.withSecurityRulesDisabled(async context => {
