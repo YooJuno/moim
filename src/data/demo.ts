@@ -9,7 +9,7 @@ export function createDemoData(): AppData {
   return {
     settings: { name: '오후의 모임', description: '좋은 사람들과 채우는 우리의 주말', smsEnabled:false, smsAutoOnConfirm:false },
     places: [{id:'place-demo-cafe',name:'오후 카페',address:'서울 마포구 연남동',createdAt:time(-20),updatedAt:time(-20)},{id:'place-demo-park',name:'주말 공원',address:'서울 성동구 성수동',createdAt:time(-20),updatedAt:time(-20)}],
-    ballots: [],ballotResponses: [],mvpVotes: [],
+    ballots: [],ballotResponses: [],mvpVotes: [],mvpCandidates: [],
     ledger: [
       { id: 'ledger-1', type: 'income', category: '회비', amount: 80000, date: date(-8), description: '지난 정기 모임 회비 · 8명', creatorId: 'm-jun', createdAt: time(-8), updatedAt: time(-8) },
       { id: 'ledger-2', type: 'expense', category: '공간', amount: 48000, date: date(-8), description: '모임 공간 대여', creatorId: 'm-jun', createdAt: time(-8), updatedAt: time(-8) },

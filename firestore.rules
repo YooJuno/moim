@@ -682,8 +682,45 @@ service cloud.firestore {
       allow delete: if active() && get(/databases/$(database)/documents/ballots/$(resource.data.ballotId)).data.status == 'closed'
         && managesBallot(get(/databases/$(database)/documents/ballots/$(resource.data.ballotId)).data);
     }
+    match /mvpCandidates/{entryId} {
+      function editable(eventId) {
+        let event = get(/databases/$(database)/documents/events/$(eventId)).data;
+        let opens = event.get('mvpStartedAt', event.get('endAt', null));
+        return opens is timestamp && !('mvpClosedAt' in event) && request.time < opens + duration.value(1, 'h');
+      }
+      function validCandidate(data) {
+        return data.keys().hasAll(['id', 'eventId', 'candidateId', 'kind'])
+          && data.eventId is string && data.candidateId is string
+          && data.id == entryId && entryId == data.eventId + '_' + data.candidateId
+          && editable(data.eventId)
+          && ((data.kind == 'guest'
+            && data.keys().hasOnly(['id', 'eventId', 'candidateId', 'kind', 'name'])
+            && data.candidateId.matches('^mvp-guest:.{1,480}$')
+            && data.name is string && data.name.size() <= 40 && data.name.matches('.*[^\\s].*'))
+          || (data.kind == 'member'
+            && data.keys().hasOnly(['id', 'eventId', 'candidateId', 'kind', 'included'])
+            && data.included is bool
+            && get(/databases/$(database)/documents/members/$(data.candidateId)).data.status == 'active'));
+      }
+      allow read: if readable();
+      allow create: if admin() && validCandidate(request.resource.data);
+      allow update: if admin() && request.resource.data.eventId == resource.data.eventId
+        && request.resource.data.candidateId == resource.data.candidateId
+        && request.resource.data.kind == resource.data.kind
+        && validCandidate(request.resource.data);
+      allow delete: if admin() && resource.data.kind == 'guest' && editable(resource.data.eventId);
+    }
     match /mvpVotes/{voteId} {
       function event() { return get(/databases/$(database)/documents/events/$(request.resource.data.eventId)).data; }
+      function candidateAllowed(eventId, candidateId) {
+        let key = eventId + '_' + candidateId;
+        let path = /databases/$(database)/documents/mvpCandidates/$(key);
+        let entry = exists(path) ? get(path).data : {};
+        return entry.get('kind', '') == 'guest'
+          || (get(/databases/$(database)/documents/members/$(candidateId)).data.status == 'active'
+            && (entry.get('kind', '') == 'member' ? entry.included
+              : get(/databases/$(database)/documents/rsvps/$(key)).data.status == 'going'));
+      }
       allow read: if readable();
       allow create, update: if active()
         && request.resource.data.keys().hasOnly(['id','eventId','memberId','candidateId','updatedAt'])
@@ -693,8 +730,7 @@ service cloud.firestore {
         && request.resource.data.candidateId is string && request.resource.data.updatedAt is string
         && mvpOpen(event())
         && get(/databases/$(database)/documents/rsvps/$(request.resource.data.eventId + '_' + request.auth.uid)).data.status == 'going'
-        && get(/databases/$(database)/documents/rsvps/$(request.resource.data.eventId + '_' + request.resource.data.candidateId)).data.status == 'going'
-        && get(/databases/$(database)/documents/members/$(request.resource.data.candidateId)).data.status == 'active';
+        && candidateAllowed(request.resource.data.eventId, request.resource.data.candidateId);
       allow delete: if false;
     }
     match /ledger/{entryId} {

@@ -8,7 +8,7 @@ import { auth, configurationError, db, isDemo } from './firebase';
 import { createDemoData, DEMO_USER_ID } from '../data/demo';
 import { deleteDemoImage, readDemoImage, saveDemoImage } from '../data/images';
 import { clearDemoAttachments, deleteDemoAttachment, readDemoAttachment, saveDemoAttachment } from '../data/attachments';
-import type { AppContextValue, AppData, CalendarLink, EventBallot, Member, MoimEvent, Poll, Post, PostAttachment, Receipt, Rsvp, SavedPlace, Vote } from './types';
+import type { AppContextValue, AppData, CalendarLink, EventBallot, Member, MoimEvent, MvpCandidateOverride, Poll, Post, PostAttachment, Receipt, Rsvp, SavedPlace, Vote } from './types';
 import { assemblePostAttachment, MAX_POST_FILE_CHUNKS, POST_FILE_CHUNK_BYTES, preparePostAttachment, validatePostAttachments, validatePostFiles } from './attachments';
 import type { PostFileManifest } from './attachments';
 import { MAX_POST_PHOTOS, preparePostPhoto, prepareReceipt } from './image-upload';
@@ -18,7 +18,7 @@ import { reportError } from './telemetry';
 import { kickKakaoCalendarSync } from './social-auth';
 import { needsMemberName } from '../../shared/member-name';
 import { registrationComplete } from './registration';
-import { mvpWindow } from './mvp';
+import { isMvpCandidate, mvpGuestCandidateId, mvpWindow } from './mvp';
 import { classifyBankTransactions, MAX_BANK_IMPORT_ROWS } from './bank-import';
 import type { TelemetryContext } from '../../shared/error-telemetry';
 import { useTimeBoundary } from './useTimeBoundary';
@@ -37,7 +37,7 @@ function queueCalendarSync(batch: {set:(reference:DocumentReference<DocumentData
 }
 
 const DEMO_KEY = 'moim-demo-v1';
-const emptyData = (): AppData => ({attendance:[],settings:{name:'우리 모임',description:'',smsEnabled:false,smsAutoOnConfirm:false},places:[],ledger:[],ballots:[],ballotResponses:[],mvpVotes:[],members:[],profiles:[],posts:[],comments:[],polls:[],votes:[],events:[],rsvps:[]});
+const emptyData = (): AppData => ({attendance:[],settings:{name:'우리 모임',description:'',smsEnabled:false,smsAutoOnConfirm:false},places:[],ledger:[],ballots:[],ballotResponses:[],mvpVotes:[],mvpCandidates:[],members:[],profiles:[],posts:[],comments:[],polls:[],votes:[],events:[],rsvps:[]});
 function initialData(): AppData {
   if (!isDemo) return emptyData();
   try {
@@ -46,7 +46,7 @@ function initialData(): AppData {
       const {bylaws, ...data} = JSON.parse(raw) as AppData & {bylaws?: Parameters<typeof createBylawsNotice>[0]};
       if (data.settings && Array.isArray(data.posts) && Array.isArray(data.ledger) && Array.isArray(data.members) && Array.isArray(data.polls)) {
         const notice = bylaws && !data.posts.some(post => post.id === BYLAWS_NOTICE_ID) ? createBylawsNotice(bylaws, DEMO_USER_ID) : undefined;
-        return {...data,attendance:data.attendance ?? [],posts:notice ? [notice,...data.posts] : data.posts,places:data.places ?? [],ballots:data.ballots ?? [],ballotResponses:data.ballotResponses ?? [],mvpVotes:data.mvpVotes ?? []};
+        return {...data,attendance:data.attendance ?? [],posts:notice ? [notice,...data.posts] : data.posts,places:data.places ?? [],ballots:data.ballots ?? [],ballotResponses:data.ballotResponses ?? [],mvpVotes:data.mvpVotes ?? [],mvpCandidates:data.mvpCandidates ?? []};
       }
     }
   } catch { /* An invalid saved demo is replaced with the sample. */ }
@@ -174,7 +174,7 @@ export function AppProvider({children, pathname}: {children: ReactNode; pathname
     listen('members',leader ? collection(database,'members') : query(collection(database,'members'),where('status','==','active')));
     if(leader) listen('profiles',collection(database,'profiles'));
     else unsubscribers.push(onSnapshot(doc(database,'profiles',self.id),snapshot=>setData(previous=>({...previous,profiles:snapshot.exists() ? [{...snapshot.data(),id:snapshot.id} as AppData['profiles'][number]] : []})),problem=>{reportError(problem,{kind:'data',context:'subscription-profiles'});displayError(problem);}));
-    for(const key of ['polls','votes','events','rsvps','mvpVotes'] as const) listen(key,collection(database,key));
+    for(const key of ['polls','votes','events','rsvps','mvpVotes','mvpCandidates'] as const) listen(key,collection(database,key));
     subscribeSection.current = key => {
       if (listenedSections.has(key)) return;
       listenedSections.add(key);
@@ -763,12 +763,84 @@ export function AppProvider({children, pathname}: {children: ReactNode; pathname
         transaction.update(event.ref, {[field]:serverTimestamp()});
       });
     },
-    async saveMvpVote(eventId,candidateId) {
-      const actor=active();const id=`${eventId}_${actor.id}`;
-      const validate=(event:MoimEvent,voterGoing:boolean,candidateGoing:boolean,candidateActive:boolean)=>{if(!mvpWindow(event).isOpen)throw new Error('현재 MVP 투표에 참여할 수 없어요.');if(!voterGoing)throw new Error('이 모임에 참여한 멤버만 투표할 수 있어요.');if(!candidateGoing || !candidateActive)throw new Error('참여한 멤버 중에서 선택해 주세요.');};
-      const next={id,eventId,memberId:actor.id,candidateId,updatedAt:new Date().toISOString()};
-      if(isDemo){const event=dataRef.current.events.find(item=>item.id===eventId);if(!event)throw new Error('일정을 찾을 수 없어요.');validate(event,dataRef.current.rsvps.some(item=>item.eventId===eventId && item.memberId===actor.id && item.status==='going'),dataRef.current.rsvps.some(item=>item.eventId===eventId && item.memberId===candidateId && item.status==='going'),dataRef.current.members.some(item=>item.id===candidateId && item.status==='active'));applyDemo({...dataRef.current,mvpVotes:replace(dataRef.current.mvpVotes,next)});}
-      else await runTransaction(database(),async transaction=>{const event=await transaction.get(doc(database(),'events',eventId));const voter=await transaction.get(doc(database(),'rsvps',`${eventId}_${actor.id}`));const candidate=await transaction.get(doc(database(),'rsvps',`${eventId}_${candidateId}`));const member=await transaction.get(doc(database(),'members',candidateId));if(!event.exists())throw new Error('일정을 찾을 수 없어요.');validate(event.data() as MoimEvent,voter.data()?.status==='going',candidate.data()?.status==='going',member.data()?.status==='active');transaction.set(doc(database(),'mvpVotes',id),next);});
+    async changeMvpCandidate(eventId, change) {
+      admin();
+      const name = 'guestName' in change ? change.guestName.trim().replace(/\s+/g, ' ') : '';
+      if ('guestName' in change && (!name || name.length > 40)) throw new Error('후보 이름을 1~40자로 입력해 주세요.');
+      const candidateId = 'memberId' in change ? change.memberId : 'removeGuestId' in change ? change.removeGuestId : mvpGuestCandidateId(name);
+      const id = `${eventId}_${candidateId}`;
+      const update = (event: MoimEvent | undefined, previous: MvpCandidateOverride | undefined, member?: Member) => {
+        if (!event) throw new Error('일정을 찾을 수 없어요.');
+        if (mvpWindow(event).isClosed) throw new Error('마감된 투표의 후보는 변경할 수 없어요.');
+        if ('removeGuestId' in change) {
+          if (previous?.kind !== 'guest') throw new Error('후보를 찾을 수 없어요.');
+          return null;
+        }
+        if ('memberId' in change) {
+          if (member?.status !== 'active') throw new Error('멤버를 확인해 주세요.');
+          return { id, eventId, candidateId, kind: 'member', included: change.included } as const;
+        }
+        if (previous) throw new Error('같은 이름의 후보가 이미 있어요.');
+        return { id, eventId, candidateId, kind: 'guest', name } as const;
+      };
+      if (isDemo) {
+        const current = dataRef.current;
+        const next = update(current.events.find(event => event.id === eventId), current.mvpCandidates.find(item => item.id === id), current.members.find(member => member.id === candidateId));
+        applyDemo({ ...current, mvpCandidates: next ? replace(current.mvpCandidates, next) : current.mvpCandidates.filter(item => item.id !== id) });
+        return;
+      }
+      const db = database();
+      await runTransaction(db, async transaction => {
+        const reference = doc(db, 'mvpCandidates', id);
+        const [event, previous, member] = await Promise.all([
+          transaction.get(doc(db, 'events', eventId)),
+          transaction.get(reference),
+          'memberId' in change ? transaction.get(doc(db, 'members', candidateId)) : undefined,
+        ]);
+        const next = update(event.data() as MoimEvent | undefined, previous.data() as MvpCandidateOverride | undefined, member?.data() as Member | undefined);
+        if (next) transaction.set(reference, next);
+        else transaction.delete(reference);
+      });
+    },
+    async saveMvpVote(eventId, candidateId) {
+      const actor = active();
+      const id = `${eventId}_${actor.id}`;
+      const candidateRsvpId = `${eventId}_${candidateId}`;
+      const validate = (event: MoimEvent | undefined, voterGoing: boolean, candidateAllowed: boolean) => {
+        if (!event) throw new Error('일정을 찾을 수 없어요.');
+        if (!mvpWindow(event).isOpen) throw new Error('현재 MVP 투표에 참여할 수 없어요.');
+        if (!voterGoing) throw new Error('이 모임에 참여한 멤버만 투표할 수 있어요.');
+        if (!candidateAllowed) throw new Error('후보가 변경됐어요. 다시 선택해 주세요.');
+      };
+      const next = { id, eventId, memberId: actor.id, candidateId, updatedAt: new Date().toISOString() };
+      if (isDemo) {
+        const current = dataRef.current;
+        const override = current.mvpCandidates.find(item => item.id === candidateRsvpId);
+        const candidateActive = current.members.some(member => member.id === candidateId && member.status === 'active');
+        const isGoing = (rsvpId: string) => current.rsvps.some(item => item.id === rsvpId && item.status === 'going');
+        validate(current.events.find(item => item.id === eventId), isGoing(id), isMvpCandidate(override, candidateActive, isGoing(candidateRsvpId)));
+        applyDemo({ ...current, mvpVotes: replace(current.mvpVotes, next) });
+        return;
+      }
+      const db = database();
+      await runTransaction(db, async transaction => {
+        const [event, voter, choice] = await Promise.all([
+          transaction.get(doc(db, 'events', eventId)),
+          transaction.get(doc(db, 'rsvps', id)),
+          transaction.get(doc(db, 'mvpCandidates', candidateRsvpId)),
+        ]);
+        const override = choice.data() as MvpCandidateOverride | undefined;
+        let candidateAllowed = override?.kind === 'guest';
+        if (!candidateAllowed) {
+          const [member, rsvp] = await Promise.all([
+            transaction.get(doc(db, 'members', candidateId)),
+            transaction.get(doc(db, 'rsvps', candidateRsvpId)),
+          ]);
+          candidateAllowed = isMvpCandidate(override, member.data()?.status === 'active', rsvp.data()?.status === 'going');
+        }
+        validate(event.data() as MoimEvent | undefined, voter.data()?.status === 'going', candidateAllowed);
+        transaction.set(doc(db, 'mvpVotes', id), next);
+      });
     },
     async saveRsvp(eventId,status) {
       const actor=active(); if(!['going','notGoing'].includes(status)) throw new Error('참석 여부를 확인해 주세요.');

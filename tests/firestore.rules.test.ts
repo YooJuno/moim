@@ -602,6 +602,35 @@ describe.skipIf(!enabled)('Firebase access boundaries',()=>{
     await assertFails(setDoc(doc(db,'mvpVotes','mvp-open_member'),{...vote('mvp-open'),candidateId:'leader'}));
     await assertFails(setDoc(doc(db,'mvpVotes','mvp-open_creator'),{...vote('mvp-open'),id:'mvp-open_creator',memberId:'creator'}));
   });
+  it('lets leaders add and remove MVP candidates without changing who can vote', async () => {
+    const leader = client('leader'), attendee = client('member'), eventId = 'mvp-open';
+    const candidateId = 'mvp-guest:%EC%B6%A9%ED%98%B8';
+    const entry = {id: `${eventId}_${candidateId}`, eventId, candidateId, kind: 'guest', name: '충호'};
+    const leaderEntry = doc(leader, 'mvpCandidates', entry.id);
+    const vote = {id: `${eventId}_member`, eventId, memberId: 'member', candidateId, updatedAt: now};
+    const voteRef = doc(attendee, 'mvpVotes', vote.id);
+    await assertFails(setDoc(doc(attendee, 'mvpCandidates', entry.id), entry));
+    await assertFails(setDoc(leaderEntry, {...entry, name: '  '}));
+    await assertFails(setDoc(voteRef, vote));
+    await assertSucceeds(setDoc(leaderEntry, entry));
+    await assertSucceeds(getDoc(doc(client('pending'), 'mvpCandidates', entry.id)));
+    await assertSucceeds(setDoc(voteRef, vote));
+
+    const nonAttendee = {id: `${eventId}_leader`, eventId, memberId: 'leader', candidateId, updatedAt: now};
+    await assertFails(setDoc(doc(leader, 'mvpVotes', nonAttendee.id), nonAttendee));
+    const memberEntry = {id: `${eventId}_leader`, eventId, candidateId: 'leader', kind: 'member', included: true};
+    await assertSucceeds(setDoc(doc(leader, 'mvpCandidates', memberEntry.id), memberEntry));
+    await assertSucceeds(updateDoc(voteRef, {candidateId: 'leader'}));
+
+    const excluded = {id: `${eventId}_creator`, eventId, candidateId: 'creator', kind: 'member', included: false};
+    await assertSucceeds(setDoc(doc(leader, 'mvpCandidates', excluded.id), excluded));
+    await assertFails(updateDoc(voteRef, {candidateId: 'creator'}));
+    await assertSucceeds(deleteDoc(leaderEntry));
+    await assertFails(updateDoc(voteRef, {candidateId}));
+    await assertSucceeds(updateDoc(doc(leader, 'events', eventId), {mvpClosedAt: serverTimestamp()}));
+    await assertFails(setDoc(leaderEntry, entry));
+    await assertFails(updateDoc(doc(leader, 'mvpCandidates', excluded.id), {included: true}));
+  });
   it('lets only administrators open MVP early and close it for all voters', async () => {
     const leader = client('leader'), attendee = client('member'), id = 'mvp-before';
     const eventRef = doc(leader, 'events', id);

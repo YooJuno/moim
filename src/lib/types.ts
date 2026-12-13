@@ -24,8 +24,12 @@ export interface LedgerEntry { hasReceipt?: boolean; id: string; type: 'income' 
 export interface BallotOption { id: string; label: string; detail?: string; menu?: string; memberId?: string }
 export interface EventBallot { id: string; eventId: string; kind: 'venue' | 'mvp'; title: string; options: BallotOption[]; optionIds: string[]; status: 'open' | 'closed' | 'confirmed'; creatorId: string; createdAt: string; updatedAt: string; selectedOptionId?: string }
 export interface BallotResponse { id: string; ballotId: string; eventId: string; memberId: string; optionId: string; updatedAt: string }
+export type MvpCandidateOverride = { id: string; eventId: string; candidateId: string } & (
+  { kind: 'guest'; name: string } | { kind: 'member'; included: boolean }
+);
+export type MvpCandidateChange = { memberId: string; included: boolean } | { guestName: string } | { removeGuestId: string };
 export interface MvpVote { id: string; eventId: string; memberId: string; candidateId: string; updatedAt: string }
-export interface AppData { attendance: AttendanceSession[]; places: SavedPlace[]; mvpVotes: MvpVote[]; ballots: EventBallot[]; ballotResponses: BallotResponse[]; ledger: LedgerEntry[]; settings: Settings; members: Member[]; profiles: Profile[]; posts: Post[]; comments: Comment[]; polls: Poll[]; votes: Vote[]; events: MoimEvent[]; rsvps: Rsvp[] }
+export interface AppData { attendance: AttendanceSession[]; places: SavedPlace[]; mvpVotes: MvpVote[]; mvpCandidates: MvpCandidateOverride[]; ballots: EventBallot[]; ballotResponses: BallotResponse[]; ledger: LedgerEntry[]; settings: Settings; members: Member[]; profiles: Profile[]; posts: Post[]; comments: Comment[]; polls: Poll[]; votes: Vote[]; events: MoimEvent[]; rsvps: Rsvp[] }
 export interface AppContextValue extends AppData {
   now: number;
   routeDataReady: boolean;
@@ -49,6 +53,7 @@ export interface AppContextValue extends AppData {
   savePoll: (poll: Poll, editing?: boolean) => Promise<void>; deletePoll: (id: string) => Promise<void>; saveVote: (pollId: string, slotIds: string[]) => Promise<void>;
   confirmPoll: (pollId: string, slotId: string, location: string, endSlotId?: string) => Promise<string>;
   saveMvpVote: (eventId: string, candidateId: string) => Promise<void>;
+  changeMvpCandidate: (eventId: string, change: MvpCandidateChange) => Promise<void>;
   setMvpVoting: (eventId: string, action: 'start' | 'close') => Promise<void>;
   saveBallot: (ballot: EventBallot, editing?: boolean) => Promise<void>; deleteBallot: (id: string) => Promise<void>;
   saveBallotResponse: (ballotId: string, optionId: string) => Promise<void>; confirmVenue: (ballotId: string, optionId: string) => Promise<void>;

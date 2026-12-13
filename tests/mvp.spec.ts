@@ -139,3 +139,40 @@ test('confirming availability automatically enrolls full-range respondents for M
  await expect(section.getByRole('button',{name:'이준호 MVP 선택'})).toBeDisabled();
  await expect(page.locator('.mvp-alert')).toHaveCount(0);
 });
+
+test('an administrator can manage guest and member candidates from the MVP ballot', async ({page}) => {
+ await page.setViewportSize({width:375,height:720});
+ await setTime(page,'2026-10-24T12:00:00+09:00');
+ await page.goto('/calendar?event=event-coffee&mvp=1');
+ await setTime(page,'2026-10-27T16:10:00+09:00');
+ const vote = page.getByRole('region',{name:'MVP 투표',exact:true});
+ const manage = () => vote.getByRole('button',{name:'MVP 후보 관리',exact:true}).click();
+ const manager = page.getByRole('dialog',{name:'MVP 후보 관리',exact:true});
+ await manage();
+ await manager.getByRole('textbox',{name:'게스트 이름'}).fill('충호');
+ await manager.getByRole('button',{name:'게스트 후보 추가'}).click();
+ await expect(manager.getByRole('button',{name:'충호 후보 삭제'})).toBeVisible();
+ await manager.getByRole('combobox',{name:'모임 멤버'}).selectOption({label:'최도윤'});
+ await manager.getByRole('button',{name:'멤버 후보 추가'}).click();
+ await expect(manager.getByRole('button',{name:'최도윤 후보 삭제'})).toBeVisible();
+ await page.keyboard.press('Escape');
+ await vote.getByRole('button',{name:'충호 MVP 선택'}).click();
+ await vote.getByRole('button',{name:'투표하기',exact:true}).click();
+ await expect(vote).toContainText('응답 1명');
+ await page.reload();
+ await expect(vote.getByRole('button',{name:'충호 MVP 선택'})).toHaveAttribute('aria-pressed','true');
+
+ await manage();
+ for (const name of ['충호','최도윤','이준호']) {
+  await manager.getByRole('button',{name:`${name} 후보 삭제`,exact:true}).click();
+  await page.getByRole('dialog',{name:`${name}님을 후보에서 뺄까요?`,exact:true}).getByRole('button',{name:'삭제',exact:true}).click();
+  await expect(manager.getByRole('button',{name:`${name} 후보 삭제`,exact:true})).toHaveCount(0);
+ }
+ await page.keyboard.press('Escape');
+ await expect(vote).toContainText('응답 0명');
+ await expect(vote.getByRole('button',{name:'충호 MVP 선택'})).toHaveCount(0);
+ await expect(vote.getByRole('button',{name:'이준호 MVP 선택'})).toHaveCount(0);
+ await vote.getByRole('button',{name:'정하은 MVP 선택'}).click();
+ await vote.getByRole('button',{name:'투표하기',exact:true}).click();
+ await expect(vote).toContainText('응답 1명');
+});

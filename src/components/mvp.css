@@ -14,3 +14,11 @@
 .mvp-results-link:hover { background: var(--surface-f7f9fc); }
 .mvp-results-link:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
 .mvp-detail .mvp-section { border-top: 0; margin-top: 0; padding-top: 0; }
+
+.mvp-roster-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px; }
+.mvp-roster-form + .mvp-roster-form { margin-top: 12px; }
+.mvp-roster-form .field { margin: 0; }
+.mvp-roster-form .button, .mvp-roster-list .icon-button { min-width: 44px; min-height: 44px; }
+.mvp-roster-list { list-style: none; padding: 0; margin: 16px 0 0; border-top: 1px solid var(--surface-edf0f4); }
+.mvp-roster-list li { display: flex; align-items: center; gap: 8px; padding: 2px 0; border-bottom: 1px solid var(--surface-edf0f4); }
+.mvp-roster-list .icon-button { margin-inline-start: auto; }
