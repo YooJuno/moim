@@ -7,7 +7,17 @@ for (const width of [390,1440]) {
     await page.route('**/src/lib/read-bank-file.ts*',route=>route.fulfill({contentType:'text/javascript',body:`export async function readBankFile(file,password){if(password!=='test-password')throw Error('비밀번호가 맞지 않거나 파일을 열 수 없어요.');return ${JSON.stringify(plan)};}`}));
     await page.goto('/ledger');
     const open=async()=>{await page.getByRole('button',{name:'엑셀 가져오기',exact:true}).click();const dialog=page.getByRole('dialog');await dialog.getByLabel('거래내역 엑셀',{exact:true}).setInputFiles({name:'bank.xlsx',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',buffer:Buffer.from('test-fixture')});return dialog;};
-    let dialog=await open();await dialog.getByLabel('엑셀 비밀번호',{exact:true}).fill('wrong-password');await dialog.getByRole('button',{name:'내역 확인',exact:true}).click();await expect(dialog.getByRole('alert')).toContainText('비밀번호');
+    let dialog=await open();
+    const password = dialog.getByLabel('엑셀 비밀번호', { exact: true });
+    await expect(password).toHaveAttribute('type', 'text');
+    await password.fill('wrong-password');
+    await dialog.getByRole('button', { name: '비밀번호 숨기기', exact: true }).click();
+    await expect(password).toHaveAttribute('type', 'password');
+    await dialog.getByRole('button', { name: '비밀번호 표시', exact: true }).click();
+    await expect(password).toHaveAttribute('type', 'text');
+    await expect(password).toHaveValue('wrong-password');
+    await dialog.getByRole('button', { name: '내역 확인', exact: true }).click();
+    await expect(dialog.getByRole('alert')).toContainText('비밀번호');
     await dialog.getByLabel('엑셀 비밀번호',{exact:true}).fill('test-password');await dialog.getByRole('button',{name:'내역 확인',exact:true}).click();
     await expect(dialog.locator('.bank-import-counts strong').first()).toHaveText('2');
     await expect(dialog.locator('.bank-import-row')).toHaveCount(2);

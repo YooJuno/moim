@@ -1,16 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, FileSpreadsheet, Upload, X } from 'lucide-react';
+import { Check, Eye, EyeOff, FileSpreadsheet, Upload, X } from 'lucide-react';
 import { useApp } from '../lib/store';
 import { useI18n } from '../lib/preferences';
 import { classifyBankTransactions, type BankImportPlan } from '../lib/bank-import';
 import { readBankFile } from '../lib/read-bank-file';
 import { errorMessage } from '../lib/utils';
-import { Button, Field, Modal, useToast } from './ui';
+import { Button, Field, IconButton, Modal, useToast } from './ui';
 import './bank-import.css';
 
 export function BankImport({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
   const app = useApp(); const { t, formatNumber } = useI18n(); const toast = useToast();
   const [file, setFile] = useState<File | null>(null), [password, setPassword] = useState('');
+  const [passwordVisible, setPasswordVisible] = useState(true);
   const [plan, setPlan] = useState<BankImportPlan | null>(null), [error, setError] = useState('');
   const [busy, setBusy] = useState<'read' | 'save' | null>(null);
   const request = useRef<AbortController | null>(null);
@@ -35,7 +36,16 @@ export function BankImport({ onClose, onSaved }: { onClose: () => void; onSaved:
   return <Modal title={t('엑셀 가져오기')} wide className="bank-import-modal" onClose={close} footer={<><Button icon={X} iconOnly variant="secondary" disabled={busy==='save'} onClick={close}>{t('닫기')}</Button>{plan?<Button icon={Check} loading={busy==='save'} disabled={!fresh.length} onClick={()=>void save()}>{t('{0}건 반영',{'0':fresh.length})}</Button>:<Button type="submit" form="bank-import-form" icon={Upload} loading={busy==='read'} disabled={!file}>{t('내역 확인')}</Button>}</>}>
     {!plan?<form id="bank-import-form" className="stack" onSubmit={preview}>
       <Field label={t('거래내역 엑셀')} required><div className="bank-import-file"><FileSpreadsheet size={24}/><input type="file" accept=".xlsx" aria-label={t('거래내역 엑셀')} disabled={!!busy} onChange={event=>{setFile(event.target.files?.[0]??null);setPassword('');setError('');}}/></div></Field>
-      <Field label={t('엑셀 비밀번호')}><input type="password" value={password} onChange={event=>setPassword(event.target.value)} autoComplete="off" disabled={!!busy} placeholder={t('파일에 설정한 비밀번호')}/></Field>
+      <div className="bank-import-password">
+        <Field label={t('엑셀 비밀번호')}>
+          <input type={passwordVisible ? 'text' : 'password'} value={password}
+            onChange={event => setPassword(event.target.value)} autoComplete="off" autoCapitalize="none"
+            autoCorrect="off" spellCheck={false} disabled={!!busy} placeholder={t('파일에 설정한 비밀번호')}/>
+        </Field>
+        <IconButton icon={passwordVisible ? EyeOff : Eye}
+          label={t(passwordVisible ? '비밀번호 숨기기' : '비밀번호 표시')}
+          onClick={() => setPasswordVisible(visible => !visible)}/>
+      </div>
       <p className="field-hint">{t('카카오뱅크 거래내역 .xlsx · 파일과 비밀번호는 저장하지 않아요.')}</p>
     </form>:<div className="bank-import-preview">
       <div className="bank-import-period"><strong>{plan.firstDate}–{plan.lastDate}</strong>{plan.accountHint&&<span>{t('계좌 끝자리 {0}',{'0':plan.accountHint})}</span>}<Button size="sm" variant="ghost" disabled={!!busy} onClick={()=>{setPlan(null);setFile(null);setPassword('');setError('');}}>{t('파일 변경')}</Button></div>

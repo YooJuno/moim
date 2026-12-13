@@ -1,6 +1,9 @@
 .bank-import-modal { width: 760px; }
 .bank-import-file { border: 1px dashed var(--surface-c6d0df); border-radius: 12px; padding: 18px; display: flex; align-items: center; gap: 12px; color: #246bfd; }
 .bank-import-file input { min-width: 0; padding: 0; border: 0; border-radius: 0; font-size: 12px; background: none; }
+.bank-import-password { position: relative; }
+.bank-import-password input { min-height: 44px; padding-inline-end: 48px; }
+.bank-import-password > .icon-button { position: absolute; inset-inline-end: 0; bottom: 0; width: 44px; height: 44px; }
 .bank-import-period { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 13px; }
 .bank-import-period > span { color: var(--text-8b95a1); font-size: 11px; }
 .bank-import-period > .button { margin-left: auto; }

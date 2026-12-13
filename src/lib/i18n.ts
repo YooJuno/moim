@@ -81,6 +81,8 @@ const english:Record<string,string>={
   '엑셀 가져오기': 'Import Excel',
   '거래내역 엑셀': 'Transaction workbook',
   '엑셀 비밀번호': 'Workbook password',
+  '비밀번호 표시': 'Show password',
+  '비밀번호 숨기기': 'Hide password',
   '파일에 설정한 비밀번호': 'Password for this file',
   '카카오뱅크 거래내역 .xlsx · 파일과 비밀번호는 저장하지 않아요.': 'KakaoBank transaction .xlsx · Your file and password are not stored.',
   '내역 확인': 'Preview transactions',
