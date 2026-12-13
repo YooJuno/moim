@@ -28,11 +28,11 @@ import './poll-list.css';
 const canManage = (poll: Poll, userId: string | undefined, admin: boolean, allowed: boolean) => admin || (allowed && poll.creatorId === userId);
 const localDateTime = (value: string) => { const d = new Date(value); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}T${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
 export function Polls() {
-    const { t } = useI18n();
+    const { language, t } = useI18n();
     const app = useApp();
     const toast = useToast();
     const [params, setParams] = useSearchParams();
-    const [tab, setTab] = useState<'open' | 'past'>('open');
+    const [tab, setTab] = useState<'all' | 'open' | 'closed'>('all');
     const [editing, setEditing] = useState<Poll | 'new' | null>(null);
     const [deleting, setDeleting] = useState<Poll | null>(null);
     const [confirming, setConfirming] = useState<{
@@ -47,8 +47,14 @@ export function Polls() {
         return grouped;
     }, [app.votes]);
     const active = useMemo(() => sortOpenPolls(app.polls, app.votes, app.user?.id, app.canParticipate, app.now), [app.polls, app.votes, app.user?.id, app.canParticipate, app.now]);
-    const past = useMemo(() => app.polls.filter(p => !isOpen(p, app.now)).sort((a, b) => b.createdAt.localeCompare(a.createdAt)), [app.polls, app.now]);
-    const visible = tab === 'open' ? active : past;
+    const closed = useMemo(() => app.polls.filter(poll => !isOpen(poll, app.now)).sort((a, b) => b.createdAt.localeCompare(a.createdAt)), [app.polls, app.now]);
+    const all = useMemo(() => [...active, ...closed], [active, closed]);
+    const filters = {
+        all: { label: t("전체"), list: all, empty: t("일정 투표가 없어요") },
+        open: { label: t("진행 중"), list: active, empty: t("진행 중인 투표가 없어요") },
+        closed: { label: t(language === 'en' ? "마감됨" : "마감"), list: closed, empty: t("마감된 투표가 없어요") },
+    };
+    const { list: visible, empty } = filters[tab];
     const { limit, showMore } = useListLimit(tab, 12);
     const shown = useMemo(() => visible.slice(0, limit), [visible, limit]);
     const bestWindows = useMemo(() => new Map(shown.map(poll => [poll.id, getBestPollAvailability(poll, voteGroups.get(poll.id) ?? [])])), [shown, voteGroups]);
@@ -84,9 +90,11 @@ export function Polls() {
     };
     return <div className="page polls-page">
     <PageHeader title={t("일정 투표")} action={app.canCreatePoll ? <Button iconOnly icon={Plus} onClick={() => setEditing('new')}>{t("투표 만들기")}</Button> : undefined}/>
-    <div className="tabs" aria-label={t("투표 목록")}>
-      <button className={`tab ${tab === 'open' ? 'active' : ''}`} aria-pressed={tab === 'open'} onClick={() => setTab('open')}>{t("진행 중")}<span>{active.length}</span></button>
-      <button className={`tab ${tab === 'past' ? 'active' : ''}`} aria-pressed={tab === 'past'} onClick={() => setTab('past')}>{t("지난 투표")}<span>{past.length}</span></button>
+    <div className="tabs" role="group" aria-label={t("투표 목록")}>
+      {(['all', 'open', 'closed'] as const).map(filter => <button type="button" key={filter}
+        className={`tab${tab === filter ? ' active' : ''}`} aria-pressed={tab === filter} onClick={() => setTab(filter)}>
+        {filters[filter].label}<span>{filters[filter].list.length}</span>
+      </button>)}
     </div>
     {visible.length ? <div className="poll-grid">{shown.map(poll => {
                 const votes = voteGroups.get(poll.id) ?? [];
@@ -106,10 +114,14 @@ export function Polls() {
             : <span className="poll-vote-cta">{t(staleVote ? "선택 확인" : "참여하기")}<ArrowRight size={15}/></span>}
         </div>
       </button>;
-            })}</div> : <EmptyState icon={ListChecks} title={tab === 'open' ? t("진행 중인 투표가 없어요") : t("지난 투표가 없어요")} action={app.canCreatePoll && tab === 'open' ? <Button icon={Plus} onClick={() => setEditing('new')}>{t("투표 만들기")}</Button> : undefined}/>}
+            })}</div> : <EmptyState icon={ListChecks} title={empty} action={app.canCreatePoll && tab !== 'closed' ? <Button icon={Plus} onClick={() => setEditing('new')}>{t("투표 만들기")}</Button> : undefined}/>}
     <ListMore total={visible.length} limit={limit} onMore={showMore}/>
     {selected && !editing && !deleting && !confirming && <PollDetail poll={selected} onClose={closeDetail} onEdit={() => { closeDetail(); setEditing(selected); }} onDelete={() => { closeDetail(); setDeleting(selected); }} onConfirm={range => { closeDetail(); setConfirming({ poll: selected, range }); }} onStatus={() => changeStatus(selected)} busy={busy}/>}
-    {editing && <PollEditor poll={editing === 'new' ? undefined : editing} onClose={() => setEditing(null)} onSaved={poll => { setEditing(null); setTab('open'); openDetail(poll); }}/>}
+    {editing && <PollEditor poll={editing === 'new' ? undefined : editing} onClose={() => setEditing(null)} onSaved={poll => {
+        setEditing(null);
+        if (tab !== 'all') setTab(isOpen(poll, app.now) ? 'open' : 'closed');
+        openDetail(poll);
+    }}/>}
     {confirming && <ConfirmPoll poll={confirming.poll} range={confirming.range} onClose={() => setConfirming(null)}/>}
     {deleting && <Modal title={t("투표를 삭제할까요?")} onClose={() => !busy && setDeleting(null)} footer={<><Button icon={X} iconOnly variant="secondary" disabled={busy} onClick={() => setDeleting(null)}>{t("취소")}</Button><Button icon={Trash2} iconOnly variant="danger" loading={busy} onClick={async () => { setBusy(true); try {
         await app.deletePoll(deleting.id);

@@ -46,7 +46,7 @@ for(const viewport of [{name:'desktop',width:1440,height:1000},{name:'mobile',wi
       await results.locator('.poll-availability-row').first().locator('summary').click();
       await expect(results.locator('.poll-availability-members[open]').first().locator('.avatar').first()).toBeVisible();
       await dialog.getByRole('button',{name:'닫기',exact:true}).last().click();
-      await page.getByRole('button',{name:/^지난 투표/}).click();
+      await page.getByRole('group',{name:'투표 목록'}).getByRole('button',{name:/^마감/}).click();
       await page.locator('.poll-card').filter({hasText:'가을 산책 날짜 정하기'}).click();
       dialog=page.getByRole('dialog');
       await expect(dialog).toHaveAccessibleName('가을 산책 날짜 정하기');

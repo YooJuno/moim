@@ -73,7 +73,7 @@ test('shared times, day override, voting, editing, confirmation and RSVP retain 
   await page.getByRole('textbox', { name:/^장소/ }).fill('서울숲 방문자센터');
   await page.getByRole('button', { name: '확정하기', exact: true }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  await page.getByRole('button', { name: /^지난 투표/ }).click();
+  await page.getByRole('group', { name: '투표 목록' }).getByRole('button', { name: /^마감/ }).click();
   await expect(page.locator('.poll-card').filter({ hasText: '함께하는 11월 주말 · 장소 확정' })).toContainText('일정 확정');
   const firstEventId=await page.evaluate(id=>JSON.parse(localStorage.getItem('moim-demo-v1')!).polls.find((poll:{id:string})=>poll.id===id).eventId,original.poll.id);
   await page.goto(`/calendar?event=${encodeURIComponent(firstEventId)}`);
