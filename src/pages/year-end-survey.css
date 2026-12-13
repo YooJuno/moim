@@ -84,5 +84,4 @@
   .survey-question { padding-bottom: 12px; }
   .survey-picker.modal { width: 100%; }
   .survey-editor-dialog .modal-body { padding-inline: 12px; }
-  .survey-editor-fields :is(input, textarea), .survey-editor-prompt::after { font-size: 16px; }
 }

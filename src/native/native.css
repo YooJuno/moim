@@ -12,7 +12,6 @@
   [data-native="ios"] .mobile-nav { padding-bottom: max(8px, var(--native-bottom)); }
   [data-native="ios"] .main-shell { padding-bottom: calc(72px + var(--native-bottom)); }
   [data-native="ios"] .mobile-more { bottom: calc(72px + var(--native-bottom)); }
-  [data-native="ios"] .modal input, [data-native="ios"] .modal textarea, [data-native="ios"] .modal select { font-size: max(16px, 1em); }
   [data-native="ios"][data-keyboard="open"] .mobile-nav { display: none; }
   [data-native="ios"][data-keyboard="open"] .main-shell { padding-bottom: 0; }
 }

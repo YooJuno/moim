@@ -31,3 +31,17 @@
 .profile-menu-container{position:relative}.profile-menu-trigger{padding:0;border:0;background:transparent;border-radius:50%}.profile-menu{position:absolute;right:0;top:calc(100% + 13px);z-index:65;width:184px;padding:6px;border:1px solid var(--surface-e9edf2);border-radius:13px;background:var(--surface-ffffff);box-shadow:0 12px 35px #182b4820}.profile-menu>a,.profile-menu>button{display:flex;align-items:center;gap:10px;width:100%;border:0;border-radius:8px;padding:12px;background:transparent;font-size:12px;text-align:left}.profile-menu>a:hover,.profile-menu>button:hover,.profile-menu>a:focus-visible,.profile-menu>button:focus-visible{background:var(--surface-f2f4f6)}.profile-menu>button{color:#df6170}.profile-menu>button svg{color:inherit}
 
 .pending-access{display:flex;align-items:center;gap:12px;padding:15px 20px;background:var(--surface-ffffff);border-bottom:1px solid var(--line);font-size:12px;color:var(--muted)}.pending-access>a{color:var(--blue);margin-left:auto;white-space:nowrap}@media(max-width:700px){.pending-access{align-items:flex-start;gap:9px;padding:13px 16px;font-size:11px}.pending-access>span:not(.badge){line-height:1.7}}
+
+@media (max-width: 760px), (hover: none) and (pointer: coarse) {
+  /* iOS enlarges small fields on focus. Keep this minimum across lazy-loaded forms. */
+  :is(
+    input:not([type]),
+    input:is([type="text"], [type="search"], [type="tel"], [type="email"], [type="url"], [type="password"], [type="number"]),
+    input:is([type="date"], [type="time"], [type="month"], [type="week"], [type="datetime-local"]),
+    select, textarea
+  ),
+  .survey-editor-prompt::after {
+    font-size: max(16px, 1em) !important;
+  }
+  :is(a, button, summary, label, input, select, textarea) { touch-action: manipulation; }
+}
