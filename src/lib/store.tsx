@@ -165,7 +165,8 @@ export function AppProvider({children, pathname}: {children: ReactNode; pathname
         onLoaded?.();
       },problem=>{
         if (!listening) return;
-        reportError(problem,{kind:'data',context:`subscription-${key}` as TelemetryContext});
+        const context = key === 'mvpCandidates' ? 'subscription-mvpVotes' : `subscription-${key}` as TelemetryContext;
+        reportError(problem,{kind:'data',context});
         displayError(problem);
         onLoaded?.();
       }));

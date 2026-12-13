@@ -2,7 +2,7 @@ export const TELEMETRY_KINDS = ['auth','data','runtime','promise','render','hand
 export const TELEMETRY_CONTEXTS = [
   'google-signin','member-bootstrap','auth-state','subscription-members','subscription-profiles','subscription-posts',
   'subscription-comments','subscription-polls','subscription-votes','subscription-events','subscription-rsvps',
-  'subscription-ledger','subscription-ballots','subscription-ballotResponses','subscription-mvpVotes','subscription-mvpCandidates','subscription-places',
+  'subscription-ledger','subscription-ballots','subscription-ballotResponses','subscription-mvpVotes','subscription-places',
   'subscription-settings','subscription-bylaws','operation','window-error','unhandled-rejection','render','asset-load',
   'social-auth','server-request',
 ] as const;
