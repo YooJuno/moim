@@ -94,3 +94,5 @@
 
 .board-header-actions { display: flex; align-items: center; gap: 8px; }
 .board-list > a.board-post-row { text-decoration: none; }
+
+.board-photo-pin { position: absolute; inset-inline-start: 12px; bottom: 12px; }

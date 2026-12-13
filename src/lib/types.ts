@@ -49,7 +49,8 @@ export interface AppContextValue extends AppData {
   updateMember: (id: string, patch: Partial<Pick<Member, 'role' | 'status' | 'canCreatePoll' | 'position' | 'membershipType'>>) => Promise<void>;
   addRosterMember: (data: { name: string; phone: string; area: string; birthday?: string; position?: string; membershipType?: MembershipType }) => Promise<void>;
   linkRosterMember: (rosterId: string, userId: string) => Promise<void>;
-  savePost: (post: Post, newFiles?: File[], editing?: boolean) => Promise<void>; getPostAttachment: (postId: string, attachmentId: string) => Promise<Blob>; deletePost: (id: string) => Promise<void>; toggleLike: (id: string) => Promise<void>;
+  savePost: (post: Post, newFiles?: File[], options?: { editing?: boolean; pinChanged?: boolean }) => Promise<void>;
+  setPostPinned: (postId: string, pinned: boolean) => Promise<void>; getPostAttachment: (postId: string, attachmentId: string) => Promise<Blob>; deletePost: (id: string) => Promise<void>; toggleLike: (id: string) => Promise<void>;
   addComment: (postId: string, body: string) => Promise<void>; deleteComment: (id: string) => Promise<void>;
   savePoll: (poll: Poll, editing?: boolean) => Promise<void>; deletePoll: (id: string) => Promise<void>; saveVote: (pollId: string, slotIds: string[]) => Promise<void>;
   confirmPoll: (pollId: string, slotId: string, location: string, endSlotId?: string) => Promise<string>;

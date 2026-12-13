@@ -448,13 +448,14 @@ export function AppProvider({children, pathname}: {children: ReactNode; pathname
         });
       }
     },
-    async savePost(post,newFiles=[],editing) {
+    async savePost(post,newFiles=[],options={}) {
       const actor=active(); const old=dataRef.current.posts.find(item=>item.id===post.id);
-      const expectedExisting=editing ?? Boolean(old);
+      const expectedExisting=options.editing ?? Boolean(old);
+      const pinChanged=options.pinChanged ?? (post.pinned!==(old?.pinned ?? false));
       if(expectedExisting && !old)throw new Error('이미 삭제된 게시글이에요. 목록에서 다시 확인해 주세요.');
       if(old && old.updatedAt!==post.updatedAt) throw new Error('다른 변경이 있어요. 글을 다시 확인한 뒤 수정해 주세요.');
       if(old && old.authorId!==actor.id && !isAdmin) throw new Error('작성자만 글을 수정할 수 있어요.');
-      if(!isAdmin && (post.category==='notice' || post.pinned!==(old?.pinned ?? false) || old?.category==='notice')) throw new Error('공지사항은 관리자만 작성할 수 있어요.');
+      if(!isAdmin && (post.category==='notice' || (pinChanged && post.pinned!==(old?.pinned ?? false)) || old?.category==='notice')) throw new Error('공지사항은 관리자만 작성할 수 있어요.');
       if(!post.title.trim() || post.title.length>120 || post.body.length>(post.id===BYLAWS_NOTICE_ID ? BYLAWS_NOTICE_BODY_LIMIT : 20000) || post.images.length>8) throw new Error('제목, 본문과 사진 개수를 확인해 주세요.');
       const retained=post.attachments ?? old?.attachments ?? [];
       validatePostAttachments(retained);validatePostFiles(newFiles,retained.length);
@@ -479,7 +480,9 @@ export function AppProvider({children, pathname}: {children: ReactNode; pathname
         checkFileSession(session,actor.id);
         if(isDemo) {
           removed=(old?.attachments ?? []).filter(file=>!attachments.some(value=>value.id===file.id));
-          applyDemo({...dataRef.current,posts:replace(dataRef.current.posts,next)});
+          const currentPosts = dataRef.current.posts;
+          const current = currentPosts.find(item => item.id === post.id);
+          applyDemo({...dataRef.current,posts:replace(currentPosts,{...next,pinned:pinChanged ? next.pinned : current?.pinned ?? false})});
         } else removed=await runTransaction(database(),async transaction=>{
           const postRef=doc(database(),'posts',post.id);const snapshot=await transaction.get(postRef);
           checkFileSession(session,actor.id);
@@ -488,7 +491,7 @@ export function AppProvider({children, pathname}: {children: ReactNode; pathname
             const current=snapshot.data() as Post;
             if(current.updatedAt!==post.updatedAt)throw new Error('다른 변경이 있어요. 글을 다시 확인한 뒤 수정해 주세요.');
             if(current.authorId!==actor.id && !isAdmin)throw new Error('작성자만 글을 수정할 수 있어요.');
-            transaction.set(postRef,{...next,authorId:current.authorId,createdAt:current.createdAt,likedBy:current.likedBy});
+            transaction.set(postRef,{...next,authorId:current.authorId,createdAt:current.createdAt,likedBy:current.likedBy,pinned:pinChanged ? next.pinned : current.pinned ?? false});
             return (current.attachments ?? []).filter(file=>!attachments.some(value=>value.id===file.id));
           }
           transaction.set(postRef,next);return [];
@@ -499,6 +502,17 @@ export function AppProvider({children, pathname}: {children: ReactNode; pathname
         await Promise.allSettled(staged.map(file=>cleanupPostFile(file.id)));
         throw problem;
       }
+    },
+    async setPostPinned(postId, pinned) {
+      admin();
+      if (!isDemo) {
+        await updateDoc(doc(database(), 'posts', postId), { pinned });
+        return;
+      }
+      const current = dataRef.current;
+      const post = current.posts.find(item => item.id === postId);
+      if (!post) throw new Error('이미 삭제된 게시글이에요. 목록에서 다시 확인해 주세요.');
+      applyDemo({ ...current, posts: replace(current.posts, { ...post, pinned }) });
     },
     async getPostAttachment(postId,attachmentId) {
       const actor=readable(),session=fileSession.current;

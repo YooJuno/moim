@@ -396,6 +396,19 @@ describe.skipIf(!enabled)('Firebase access boundaries',()=>{
     const leaderDb=client('leader');
     await assertFails(setDoc(doc(memberDb,'posts','n2'),post('n2','member','notice')));
     await assertFails(updateDoc(doc(memberDb,'posts','p1'),{pinned:true}));
+    const postRef = doc(leaderDb, 'posts', 'p1');
+    const original = (await getDoc(postRef)).data();
+    await assertSucceeds(updateDoc(postRef, { pinned: true }));
+    expect((await getDoc(postRef)).data()).toEqual({ ...original, pinned: true });
+    await assertSucceeds(updateDoc(postRef, { pinned: false }));
+    await assertFails(updateDoc(postRef, { pinned: 'true' }));
+    const legacyRef = doc(leaderDb, 'posts', 'legacy');
+    await environment.withSecurityRulesDisabled(async context => {
+      const { pinned: _, ...legacy } = post('legacy');
+      await setDoc(doc(context.firestore(), 'posts', 'legacy'), legacy);
+    });
+    await assertFails(updateDoc(doc(memberDb, 'posts', 'legacy'), { pinned: true }));
+    await assertSucceeds(updateDoc(legacyRef, { pinned: true }));
     await assertFails(setDoc(doc(memberDb,'settings','club'),{name:'변경',description:''}));
     await assertFails(setDoc(doc(client('treasurer'),'settings','bylaws'),{content:'변경',updatedAt:now,editorId:'treasurer'}));
     await assertFails(setDoc(doc(leaderDb,'settings','bylaws'),{content:'변경',updatedAt:now,editorId:'leader'}));

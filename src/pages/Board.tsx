@@ -3,7 +3,7 @@ import { ListMore, useListLimit } from '../components/ListMore';
 import { useDraftClose } from '../components/useDraftClose';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { ArrowRight, Camera, ClipboardList, FileText, Heart, ImagePlus, MessageCircle, Megaphone, MoreHorizontal, Paperclip, Pencil, Pin, Plus, Search, Send, Trash2, X } from 'lucide-react';
+import { ArrowRight, Camera, ClipboardList, FileText, Heart, ImagePlus, MessageCircle, Megaphone, MoreHorizontal, Paperclip, Pencil, Pin, PinOff, Plus, Search, Send, Trash2, X } from 'lucide-react';
 import { useApp } from '../lib/store';
 import type { Category, Post } from '../lib/types';
 import { categoryLabels, errorMessage, formatDate, memberName, relativeDate, uid } from '../lib/utils';
@@ -78,7 +78,7 @@ export function Board() {
     </div>
     {category === 'gallery' ? <div className="board-gallery">
       {filtered.slice(0, limit).map(post => <button className="board-gallery-card" key={post.id} onClick={() => openPost(post.id)}>
-        <div className="board-gallery-photo">{post.images.length > 0 ? <img src={post.images[0]} alt={post.title} loading="lazy"/> : <Camera size={36}/>}{post.images.length > 1 && <span className="board-photo-count"><Camera size={13}/>{post.images.length}</span>}</div>
+        <div className="board-gallery-photo">{post.images.length > 0 ? <img src={post.images[0]} alt={post.title} loading="lazy"/> : <Camera size={36}/>}{post.pinned && <span className="board-photo-pin"><Badge tone="blue"><Pin size={12}/>{t("고정")}</Badge></span>}{post.images.length > 1 && <span className="board-photo-count"><Camera size={13}/>{post.images.length}</span>}</div>
         <div className="board-gallery-info"><h3>{post.title}</h3><span>{memberName(app.members, post.authorId)}<i>·</i>{relativeDate(post.createdAt)}</span></div>
       </button>)}
     </div> : <div className="card board-list">
@@ -199,7 +199,7 @@ function PostEditor({ post, initialCategory, onClose, onSaved }: {
         const now = new Date().toISOString();
         const id = post?.id ?? uid();
         try {
-            await app.savePost({ id, category, title: title.trim(), body: body.trim(), images, attachments, pinned: app.isAdmin ? pinned : post?.pinned ?? false, authorId: post?.authorId ?? app.user.id, createdAt: post?.createdAt ?? now, updatedAt: post?.updatedAt ?? now, likedBy: post?.likedBy ?? [] }, newFiles.map(item => item.file), !!post);
+            await app.savePost({ id, category, title: title.trim(), body: body.trim(), images, attachments, pinned: app.isAdmin ? pinned : post?.pinned ?? false, authorId: post?.authorId ?? app.user.id, createdAt: post?.createdAt ?? now, updatedAt: post?.updatedAt ?? now, likedBy: post?.likedBy ?? [] }, newFiles.map(item => item.file), { editing: !!post, pinChanged: pinned !== (post?.pinned ?? false) });
             toast(post ? '게시글을 수정했어요.' : '게시글을 올렸어요.');
             onSaved(id);
         }
@@ -235,10 +235,25 @@ function PostDetail({ post, onClose, onEdit }: {
     const [busy, setBusy] = useState(false);
     const [confirmDelete, setConfirmDelete] = useState(false);
     const [menuOpen, setMenuOpen] = useState(false);
+    const [pinSaving, setPinSaving] = useState(false);
     const author = app.members.find(member => member.id === post.authorId);
     const canEdit = app.canParticipate && (app.isAdmin || (post.category !== 'notice' && app.user?.id === post.authorId));
     const comments = app.comments.filter(item => item.postId === post.id).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
     useEffect(() => { setComment(''); setConfirmDelete(false); setMenuOpen(false); }, [post.id]);
+    async function changePin() {
+        if (pinSaving) return;
+        const pinned = !post.pinned;
+        setMenuOpen(false);
+        setPinSaving(true);
+        try {
+            await app.setPostPinned(post.id, pinned);
+            toast(pinned ? '게시글을 고정했어요.' : '게시글 고정을 해제했어요.');
+        } catch (error) {
+            toast(errorMessage(error), 'error');
+        } finally {
+            setPinSaving(false);
+        }
+    }
     async function remove() { setBusy(true); try {
         await app.deletePost(post.id);
         toast('게시글을 삭제했어요.');
@@ -275,7 +290,23 @@ function PostDetail({ post, onClose, onEdit }: {
     } }
     return <Modal title={t(categoryLabels[post.category])} onClose={onClose} wide>
     <article className="board-detail">
-      <div className="board-detail-heading"><h2>{post.title}</h2>{canEdit && <div className="board-detail-menu"><IconButton label={t("게시글 관리")} icon={MoreHorizontal} onClick={() => setMenuOpen(!menuOpen)}/>{menuOpen && <div className="community-menu"><button onClick={onEdit}><Pencil size={15}/>{t("수정하기")}</button><button className="text-danger" onClick={() => { setConfirmDelete(true); setMenuOpen(false); }}><Trash2 size={15}/>{t("삭제하기")}</button></div>}</div>}</div>
+      <div className="board-detail-heading">
+        <h2>{post.title}</h2>
+        {canEdit && <div className="board-detail-menu">
+          <IconButton label={t("게시글 관리")} icon={MoreHorizontal} aria-expanded={menuOpen}
+            disabled={pinSaving} onClick={() => setMenuOpen(!menuOpen)}/>
+          {menuOpen && <div className="community-menu">
+            {app.isAdmin && <button type="button" onClick={() => void changePin()}>
+              {post.pinned ? <PinOff size={15}/> : <Pin size={15}/>}
+              {t(post.pinned ? "고정 해제" : "상단에 고정")}
+            </button>}
+            <button type="button" onClick={onEdit}><Pencil size={15}/>{t("수정하기")}</button>
+            <button type="button" className="text-danger" onClick={() => { setConfirmDelete(true); setMenuOpen(false); }}>
+              <Trash2 size={15}/>{t("삭제하기")}
+            </button>
+          </div>}
+        </div>}
+      </div>
       <div className="board-author"><Avatar member={author} name={memberName(app.members, post.authorId)} size={34}/><div><strong>{memberName(app.members, post.authorId)}</strong><span>{formatDate(post.createdAt, { year: 'numeric', month: 'long', day: 'numeric' })}{post.updatedAt !== post.createdAt && t(" · 수정됨")}</span></div>{post.pinned && <Badge tone="blue"><Pin size={12}/>{t("고정")}</Badge>}</div>
       {confirmDelete && <div className="community-confirm"><span>{t("게시글과 댓글을 삭제할까요?")}</span><Button icon={X} iconOnly variant="secondary" size="sm" onClick={() => setConfirmDelete(false)}>{t("취소")}</Button><Button icon={Trash2} iconOnly variant="danger" size="sm" loading={busy} onClick={remove}>{t("삭제")}</Button></div>}
       <p className="board-detail-body">{post.id === BYLAWS_NOTICE_ID

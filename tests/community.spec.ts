@@ -37,6 +37,29 @@ test('게시글 작성·수정, 댓글, 좋아요와 삭제', async ({ page }) =
   await expect(page.getByText('함께한 주말 기록 · 수정', { exact: true })).toHaveCount(0);
 });
 
+test('글 상세에서 고정하고 고정을 해제하면 목록 순서에 반영된다', async ({ page }) => {
+  await page.goto('/board?category=chat');
+  const rows = page.locator('.board-post-row');
+  const post = rows.filter({ hasText: '성수에서 발견한 조용한 카페' });
+  await expect(rows.first()).toContainText('이번 주말, 가볍게 산책 어때요?');
+  await post.click();
+  const dialog = page.getByRole('dialog');
+  const menu = dialog.getByRole('button', { name: '게시글 관리', exact: true });
+  await menu.click();
+  await dialog.getByRole('button', { name: '상단에 고정', exact: true }).click();
+  await expect(dialog.getByText('고정', { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(dialog.getByText('고정', { exact: true })).toBeVisible();
+  await dialog.getByRole('button', { name: '닫기', exact: true }).click();
+  await expect(rows.first()).toContainText('성수에서 발견한 조용한 카페');
+  await post.click();
+  await menu.click();
+  await dialog.getByRole('button', { name: '고정 해제', exact: true }).click();
+  await expect(dialog.getByText('고정', { exact: true })).toHaveCount(0);
+  await dialog.getByRole('button', { name: '닫기', exact: true }).click();
+  await expect(rows.first()).toContainText('이번 주말, 가볍게 산책 어때요?');
+});
+
 test('사진첩에 올린 이미지가 새로고침 후에도 표시된다', async ({ page }) => {
   await page.goto('/board?category=gallery');
   await page.getByRole('button', { name: '글쓰기', exact: true }).click();

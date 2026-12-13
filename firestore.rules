@@ -308,7 +308,9 @@ service cloud.firestore {
       allow create: if active() && validPost(request.resource.data, postId)
         && request.resource.data.authorId == request.auth.uid && request.resource.data.likedBy.size() == 0
         && (admin() || (request.resource.data.category != 'notice' && request.resource.data.pinned == false));
-      allow update: if active() && validPost(request.resource.data, postId)
+      allow update: if (admin() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['pinned'])
+          && request.resource.data.pinned is bool)
+        || (active() && validPost(request.resource.data, postId)
         && request.resource.data.authorId == resource.data.authorId && request.resource.data.createdAt == resource.data.createdAt
         && (
           (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likedBy'])
@@ -317,7 +319,7 @@ service cloud.firestore {
           || ((admin() || request.auth.uid == resource.data.authorId)
             && request.resource.data.likedBy == resource.data.likedBy
             && (admin() || (resource.data.category != 'notice' && request.resource.data.category != 'notice' && request.resource.data.pinned == resource.data.pinned)))
-        );
+        ));
       allow delete: if active() && (admin() || (request.auth.uid == resource.data.authorId && resource.data.category != 'notice'));
     }
     match /comments/{commentId} {

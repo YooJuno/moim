@@ -93,6 +93,6 @@ test('stored photos are read only when visible and reused when reopening a post'
   await page.goto('/');expect(await page.evaluate(()=>(window as unknown as {photoReads:Record<string,number>}).photoReads)).toEqual({});
   await page.locator('.mobile-nav a[href="/board"],.desktop-nav a[href="/board"]').filter({visible:true}).first().click();
   const thumbnail=page.locator('.board-row-thumb');await expect.poll(()=>thumbnail.evaluate((img:HTMLImageElement)=>img.naturalWidth)).toBe(20);
-  await page.locator('.board-post-row').click();const image=page.getByRole('img',{name:'지연 로딩 사진 사진 1',exact:true});await expect.poll(()=>image.evaluate((img:HTMLImageElement)=>img.naturalWidth)).toBe(20);
+  await page.getByRole('button',{name:/지연 로딩 사진/}).click();const image=page.getByRole('img',{name:'지연 로딩 사진 사진 1',exact:true});await expect.poll(()=>image.evaluate((img:HTMLImageElement)=>img.naturalWidth)).toBe(20);
   expect(await page.evaluate(()=>(window as unknown as {photoReads:Record<string,number>}).photoReads['lazy-photo'])).toBe(1);
 });
