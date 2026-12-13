@@ -4,7 +4,8 @@ import type { Timestamp } from 'firebase/firestore';
 export type Role = 'leader' | 'treasurer' | 'member';
 export type MemberStatus = 'active' | 'pending' | 'rejected';
 export type MembershipType = 'regular' | 'nonMember';
-export interface Member { removedAt?: string; removedBy?: string; id: string; name: string; email: string; contactEmail?: string; phone?: string; area?: string; photoURL?: string; isRoster?: boolean; position?: string; birthday?: string; role: Role; status: MemberStatus; membershipType?: MembershipType; canCreatePoll: boolean; joinedAt: string }
+export type BasketballPosition = 'PG' | 'SG' | 'SF' | 'PF' | 'C';
+export interface Member { removedAt?: string; removedBy?: string; id: string; name: string; email: string; contactEmail?: string; phone?: string; area?: string; photoURL?: string; isRoster?: boolean; position?: string; basketballPosition?: BasketballPosition; birthday?: string; role: Role; status: MemberStatus; membershipType?: MembershipType; canCreatePoll: boolean; joinedAt: string }
 export interface UserPreferences { language: 'ko' | 'en'; theme: 'system' | 'light' | 'dark' }
 export interface Profile { id: string; phone: string; area: string; birthday?: string; language?: UserPreferences['language']; theme?: UserPreferences['theme'] }
 export interface Settings { name: string; description: string; photoURL?: string; bankName?: string; bankAccount?: string; smsEnabled?: boolean; smsAutoOnConfirm?: boolean; requireApproval?: boolean }
@@ -43,7 +44,7 @@ export interface AppContextValue extends AppData {
   saveSettings: (settings: Settings) => Promise<void>;
   savePreferences: (preferences: UserPreferences) => Promise<void>;
   saveContactEmail: (email: string) => Promise<void>;
-  saveProfile: (id: string, data: { name: string; phone: string; area: string; birthday?: string }) => Promise<void>;
+  saveProfile: (id: string, data: { name: string; phone: string; area: string; birthday?: string; basketballPosition?: BasketballPosition | '' }) => Promise<void>;
   importBankTransactions: (transactions: BankTransaction[]) => Promise<{ added: number; skipped: number }>;
   removeMember: (id: string) => Promise<void>;
   updateMember: (id: string, patch: Partial<Pick<Member, 'role' | 'status' | 'canCreatePoll' | 'position' | 'membershipType'>>) => Promise<void>;

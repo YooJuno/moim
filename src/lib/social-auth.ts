@@ -26,10 +26,38 @@ const object=(value:unknown):value is Record<string,unknown>=>!!value&&typeof va
 function requestError(status:number,code?:string,calendar=false){if(code==='calendar_sync_in_progress')return new Error('톡캘린더에 반영 중이에요. 잠시 후 다시 확인해 주세요.');if(code==='calendar_sync_needs_reconciliation')return new Error('이전 요청의 반영 여부를 확인할 수 없어요. 톡캘린더에서 일정을 확인해 주세요.');if(calendar&&code==='not_found')return new Error('반영 상태를 확인할 수 없어요. 아래 버튼으로 이 일정을 추가할 수 있어요.');if(code==='calendar_event_not_found')return new Error('모임 일정을 찾을 수 없어요.');if(code==='kakao_calendar_not_available')return new Error('톡캘린더는 현재 연결 테스트 중이에요.');if(code==='kakao_calendar_consent_required'||code==='calendar_consent_required')return new Error('카카오 계정을 연결하고 캘린더 사용에 동의해 주세요.');if(code==='kakao_reconnect_required'||code==='reconnect_required')return new Error('카카오 계정을 다시 연결해 주세요.');if(code==='event_attendance_required')return new Error('참여 예정으로 등록한 뒤 캘린더에 추가해 주세요.');if(code==='active_membership_required')return new Error('승인된 멤버만 캘린더에 추가할 수 있어요.');if(code==='kakao_time_requires_five_minutes')return new Error('모임 시간을 5분 단위로 맞춘 뒤 다시 시도해 주세요.');if(code==='kakao_calendar_not_configured')return new Error('지금은 카카오 캘린더를 사용할 수 없어요.');if(status===409&&!calendar)return new Error('이미 다른 계정에 연결된 로그인 계정이에요. 기존 계정으로 로그인해 주세요.');if(status===401||status===403)return new Error('로그인 계정을 다시 확인해 주세요.');if(status===410)return new Error('로그인 요청이 만료됐어요. 다시 시작해 주세요.');return new Error(calendar?'캘린더에 일정을 추가하지 못했어요. 잠시 후 다시 시도해 주세요.':'로그인을 완료하지 못했어요. 잠시 후 다시 시도해 주세요.');}
 async function requestJSON(path:string,init:RequestInit={},apiURL=getAuthAPIURL(),calendar=false):Promise<unknown>{
   if(!apiURL)throw new Error('지금은 이 로그인 방식을 사용할 수 없어요.');
-  const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),10000);const originalSignal=init.signal;const abort=()=>controller.abort();if(originalSignal?.aborted)controller.abort();else originalSignal?.addEventListener('abort',abort,{once:true});
-  try{const response=await fetch(new URL(path.replace(/^\//,''),apiURL),{...init,signal:controller.signal,credentials:'omit',cache:'no-store'});if(!response.ok){let code:string|undefined;try{const failure:unknown=await response.json();if(object(failure)){if(typeof failure.error==='string')code=failure.error;else if(object(failure.error)&&typeof failure.error.code==='string')code=failure.error.code;}}catch{/* Only known error codes are presented. */}throw requestError(response.status,code,calendar);}try{return await response.json();}catch{throw new Error('로그인 응답을 확인하지 못했어요. 다시 시도해 주세요.');}}
-  catch(error){if(error instanceof Error&&error.name!=='AbortError'&&error.name!=='TypeError')throw error;throw new Error('로그인 연결을 확인할 수 없어요. 잠시 후 다시 시도해 주세요.');}
-  finally{clearTimeout(timer);originalSignal?.removeEventListener('abort',abort);}
+  const controller = new AbortController();
+  const signal = init.signal;
+  const abort = () => controller.abort();
+  if (signal?.aborted) abort();
+  else signal?.addEventListener('abort', abort, { once: true });
+  const timer = setTimeout(abort, 10000);
+  try {
+    const url = new URL(path.replace(/^\//, ''), apiURL);
+    const options: RequestInit = { ...init, signal: controller.signal, credentials: 'omit', cache: 'no-store' };
+    const initial = await fetch(url, options);
+    controller.signal.throwIfAborted();
+    const transient = [502, 503, 504].includes(initial.status);
+    const response = !init.method && transient ? await fetch(url, options) : initial;
+    if (!response.ok) {
+      const failure: unknown = await response.json().catch(() => null);
+      const providerCode = object(failure) ? typeof failure.error === 'string' ? failure.error
+        : object(failure.error) && typeof failure.error.code === 'string' ? failure.error.code : undefined : undefined;
+      const { status } = response;
+      const code = status >= 500 ? 'unavailable' : status === 401 ? 'unauthenticated' : status === 403 && !providerCode ? 'permission-denied'
+        : status === 404 ? 'not-found' : status === 429 ? 'resource-exhausted' : 'failed-precondition';
+      throw Object.assign(requestError(status, providerCode, calendar), { code });
+    }
+    try { return await response.json(); }
+    catch { throw new Error(calendar ? '캘린더 반영 상태를 확인하지 못했어요.' : '로그인 응답을 확인하지 못했어요. 다시 시도해 주세요.'); }
+  } catch (error) {
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+    if (error instanceof Error && error.name !== 'AbortError' && error.name !== 'TypeError') throw error;
+    throw Object.assign(new Error('연결이 원활하지 않아요. 잠시 후 다시 시도해 주세요.'), { code: 'network-error' });
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', abort);
+  }
 }
 
 export async function fetchAuthProviderConfig(signal?:AbortSignal):Promise<AuthProviderConfig|null>{
@@ -91,8 +119,8 @@ export async function exchangeSocialCallback(params:URLSearchParams):Promise<Soc
   return {uid:data.uid,provider:attempt.provider,intent:'signin',...(attempt.returnTo?{returnTo:attempt.returnTo}:{})};
 }
 
-export async function getAccountProviders():Promise<AccountProviders>{
-  const data=await withAuthenticatedRequest((token,signal)=>requestJSON('/account/providers',{signal,headers:{Authorization:`Bearer ${token}`}}));if(!object(data)||!object(data.calendar))throw new Error('계정 연결 상태를 확인하지 못했어요.');return {google:data.google===true,kakao:data.kakao===true,naver:data.naver===true,calendar:{kakao:data.calendar.kakao===true,...(typeof data.calendar.available==='boolean'?{available:data.calendar.available}:{}),automatic:data.calendar.automatic===true}};
+export async function getAccountProviders(signal?: AbortSignal):Promise<AccountProviders>{
+  const data=await withAuthenticatedRequest((token,requestSignal)=>requestJSON('/account/providers',{signal:requestSignal,headers:{Authorization:`Bearer ${token}`}}),signal);if(!object(data)||!object(data.calendar))throw new Error('계정 연결 상태를 확인하지 못했어요.');return {google:data.google===true,kakao:data.kakao===true,naver:data.naver===true,calendar:{kakao:data.calendar.kakao===true,...(typeof data.calendar.available==='boolean'?{available:data.calendar.available}:{}),automatic:data.calendar.automatic===true}};
 }
 export async function linkGoogleAccount(expectedUID:string):Promise<void>{
   if(!auth)throw new Error('먼저 기존 계정으로 로그인해 주세요.');await auth.authStateReady();const user=auth.currentUser;if(!user||user.uid!==expectedUID)throw new Error('먼저 기존 계정으로 로그인해 주세요.');const provider=new GoogleAuthProvider();provider.setCustomParameters({prompt:'select_account'});
@@ -113,12 +141,12 @@ export async function addToKakaoCalendar(eventId:string):Promise<KakaoCalendarAd
 const calendarStates = ['not_attending', 'not_added', 'pending', 'synced', 'changed', 'reconnect', 'invalid_time', 'failed', 'attention'] as const;
 export type KakaoCalendarState = typeof calendarStates[number];
 
-export async function getKakaoCalendarEventStatus(eventId: string): Promise<KakaoCalendarState> {
+export async function getKakaoCalendarEventStatus(eventId: string, signal?: AbortSignal): Promise<KakaoCalendarState> {
   if (!/^[A-Za-z0-9:_-]{1,128}$/.test(eventId)) throw new Error('모임 일정을 확인해 주세요.');
-  const data = await withAuthenticatedRequest((token, signal) =>
+  const data = await withAuthenticatedRequest((token, requestSignal) =>
     requestJSON(`/calendar/kakao/events/${encodeURIComponent(eventId)}/status`, {
-      signal, headers: { Authorization: `Bearer ${token}` },
-    }, getAuthAPIURL(), true));
+      signal: requestSignal, headers: { Authorization: `Bearer ${token}` },
+    }, getAuthAPIURL(), true), signal);
   const state = object(data) ? calendarStates.find(value => value === data.state) : undefined;
   if (!state) throw new Error('캘린더 반영 상태를 확인하지 못했어요.');
   return state;

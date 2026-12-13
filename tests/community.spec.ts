@@ -78,6 +78,23 @@ test('사진첩에 올린 이미지가 새로고침 후에도 표시된다', asy
   await expect(page.getByRole('button',{name:/테스트 사진 기록/})).toBeVisible();
 });
 
+test('내 농구 포지션을 저장하고 관리자 화면에서 변경할 수 있다', async ({ page }) => {
+  await page.goto('/profile');
+  await page.getByRole('combobox', { name: '농구 포지션' }).selectOption('PG');
+  await page.getByRole('button', { name: '저장하기', exact: true }).click();
+  await expect(page.getByText('내 정보를 저장했어요.')).toBeVisible();
+  await page.goto('/members');
+  const row = page.locator('.member-row').filter({ hasText: '김민서' });
+  await expect(row.locator('.member-basketball-position')).toHaveText('PG');
+  await row.getByRole('button', { name: '김민서 관리', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('combobox', { name: '농구 포지션' }).selectOption('PF');
+  await dialog.getByRole('button', { name: '저장', exact: true }).click();
+  await expect(row.locator('.member-basketball-position')).toHaveText('PF');
+  await page.reload();
+  await expect(row.locator('.member-basketball-position')).toHaveText('PF');
+});
+
 test('가입 승인과 멤버 역할·투표 권한 관리', async ({ page }) => {
   await page.goto('/members');
   await page.locator('.member-toolbar').getByRole('button',{name:/가입 대기/}).click();

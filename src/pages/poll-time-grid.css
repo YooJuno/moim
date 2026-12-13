@@ -155,7 +155,12 @@
 .poll-detail-modal .poll-detail-actions > .button-icon-only { min-width: 44px; min-height: 44px; }
 
 .poll-detail-modal .poll-participant-toggle { margin: 0 0 4px; padding: 6px 0; min-height: 44px; color: var(--text-6b7684); }
-.poll-detail-modal .poll-participant-list { max-height: 200px; overflow-y: auto; margin-bottom: 12px; }
+.poll-participant-list { display: grid; gap: 7px; margin-bottom: 12px; padding: 8px 10px; border-radius: 9px; background: var(--surface-f7f9fc); }
+.poll-participant-group { display: grid; grid-template-columns: 4.5em minmax(0, 1fr); align-items: baseline; gap: 5px; font-size: 12px; }
+.poll-participant-group > strong { color: var(--text-4e5968); font-weight: 650; }
+.poll-participant-group > span { color: var(--text-6b7684); }
+.poll-participant-group ul { display: flex; flex-wrap: wrap; gap: 4px 9px; list-style: none; margin: 0; padding: 0; }
+.poll-participant-group li { color: var(--text); overflow-wrap: anywhere; }
 .poll-availability { border: 1px solid var(--surface-e8edf5); border-radius: 10px; margin-bottom: 8px; overflow: hidden; }
 .poll-availability-heading { background: var(--surface-f7f9fc); }
 .poll-availability-heading h3 { margin: 0; font-size: 13px; color: var(--text-4e5968); }

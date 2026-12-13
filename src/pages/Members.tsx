@@ -1,9 +1,10 @@
+import { BasketballPositionField } from '../components/BasketballPositionField';
 import { memberContactEmail } from '../lib/member-email';
 import { useI18n } from "../lib/preferences";
 import { useEffect, useRef, useState } from 'react';
 import { Check, ChevronRight, Clock3, Link2, Search, Share2, SlidersHorizontal, Trash2, UserPlus, UserRound, Users, X, Save } from 'lucide-react';
 import { useApp } from '../lib/store';
-import type { Member, MemberStatus, MembershipType, Role } from '../lib/types';
+import type { BasketballPosition, Member, MemberStatus, MembershipType, Role } from '../lib/types';
 import { errorMessage, formatDate, roleLabels } from '../lib/utils';
 import { POSITIONS, isPosition, positionLabel, positionRank } from '../lib/positions';
 import { Avatar, Badge, Button, EmptyState, Field, Modal, PageHeader, useToast } from '../components/ui';
@@ -83,7 +84,7 @@ export function Members() {
             const profile = app.profiles.find(item => item.id === member.id);
             const own = member.id === app.user?.id;
             return <div className="member-row" key={member.id}>
-        <button className="member-person" onClick={() => setSelected(member.id)}><Avatar member={member} size={43}/><div><strong>{member.name}{own && <span className="member-me">{t("나")}</span>}{member.isRoster && <span className="member-unlinked">{t("미연결")}</span>}</strong><div className="member-identity-meta"><MembershipBadge member={member}/>
+        <button className="member-person" onClick={() => setSelected(member.id)}><Avatar member={member} size={43}/><div><strong>{member.name}{own && <span className="member-me">{t("나")}</span>}{member.basketballPosition && <span className="member-basketball-position">{member.basketballPosition}</span>}{member.isRoster && <span className="member-unlinked">{t("미연결")}</span>}</strong><div className="member-identity-meta"><MembershipBadge member={member}/>
           <span className="member-email">{member.isRoster ? t("Google 계정 미연결") : memberContactEmail(member)}</span>
         </div></div></button>
         <div className="member-role-badges">{positionLabel(member) && <Badge tone={member.position === '총무' ? 'green' : isPosition(member.position) || member.role === 'leader' ? 'blue' : 'gray'}>{t(positionLabel(member))}</Badge>}</div>
@@ -114,6 +115,7 @@ function MemberDetail({ member, onClose }: {
     const [area, setArea] = useState(profile?.area ?? member.area ?? '');
     const [birthday, setBirthday] = useState(profile?.birthday ?? '');
     const [position, setPosition] = useState<string>(isPosition(member.position) ? member.position : '');
+    const [basketballPosition, setBasketballPosition] = useState<BasketballPosition | ''>();
     const [role, setRole] = useState<Role>(member.role);
     const [membershipSelection, setMembershipSelection] = useState<MembershipType | null>(null);
     const membershipType = membershipSelection ?? membershipTypeOf(member);
@@ -134,7 +136,7 @@ function MemberDetail({ member, onClose }: {
         toast('생일을 월-일 형식으로 확인해 주세요.', 'error');
         return;
     } setSaving(true); try {
-        await app.saveProfile(member.id, { name: name.trim(), phone: phone.trim(), area: area.trim(), birthday });
+        await app.saveProfile(member.id, { name: name.trim(), phone: phone.trim(), area: area.trim(), birthday, basketballPosition });
         if (app.isAdmin)
             await app.updateMember(member.id, {
                 ...(!own && !member.isRoster ? { role, canCreatePoll } : {}),
@@ -175,13 +177,14 @@ function MemberDetail({ member, onClose }: {
     } }
     async function remove(){if(saving)return;setSaving(true);try{await app.removeMember(member.id);toast('멤버를 삭제했어요.');onClose();}catch(error){toast(errorMessage(error),'error');}finally{setSaving(false);}}
     return <Modal title={app.isAdmin ? t("멤버 관리") : t("프로필")} onClose={() => !saving && onClose()} footer={editable ? <><Button icon={X} iconOnly variant="secondary" disabled={saving} onClick={onClose}>{t("닫기")}</Button><Button icon={Save} iconOnly form="member-form" type="submit" loading={saving} disabled={!profileReady}>{t("저장")}</Button></> : undefined}>
-    <div className="member-detail-avatar"><Avatar member={member} size={72}/><strong>{member.name}</strong><div className="member-detail-badges"><MembershipBadge member={member}/>{positionLabel(member) && <Badge tone={isPosition(member.position) || member.role === 'leader' ? 'blue' : 'gray'}>{t(positionLabel(member))}</Badge>}{member.isRoster && <Badge tone="orange">{t("미연결")}</Badge>}</div></div>
+    <div className="member-detail-avatar"><Avatar member={member} size={72}/><strong>{member.name}</strong><div className="member-detail-badges"><MembershipBadge member={member}/>{member.basketballPosition && <Badge tone="gray">{member.basketballPosition}</Badge>}{positionLabel(member) && <Badge tone={isPosition(member.position) || member.role === 'leader' ? 'blue' : 'gray'}>{t(positionLabel(member))}</Badge>}{member.isRoster && <Badge tone="orange">{t("미연결")}</Badge>}</div></div>
     {linking && <div className="member-link-section"><h3><Link2 size={16}/>{t("기존 명단 연결")}</h3><Field label={t("연결할 기존 멤버")}><select value={rosterId} onChange={e => setRosterId(e.target.value)} disabled={saving}><option value="">{t("명단에서 선택")}</option>{rosters.map(item => { const contact = app.profiles.find(value => value.id === item.id); return <option key={item.id} value={item.id}>{item.name}{item.position ? ` · ${t(item.position)}` : ''}{contact?.phone ? ` · ${contact.phone}` : ''}</option>; })}</select></Field><p>{t("선택한 명단의 정보를 이 Google 계정에 연결해요.")}</p><Button variant="secondary" size="sm" icon={Link2} disabled={!rosterId || saving} onClick={() => void link()}>{t("명단 연결하고 승인")}</Button></div>}
     {editable ? <form id="member-form" className="stack" onSubmit={save} onChangeCapture={() => { dirty.current = true; }}>{!profileReady && <div className="member-profile-loading" role="status">{t("개인정보 불러오는 중")}</div>}<fieldset className="member-profile-fields" disabled={!profileReady || saving}>
       <Field label={t("이름")} required><input value={name} onChange={e => setName(e.target.value)} maxLength={30} required/></Field>
       {!member.isRoster && <Field label={t("이메일")}><input value={memberContactEmail(member)} readOnly className="community-readonly"/></Field>}
       <div className="form-grid"><Field label={t("전화번호")}><input type="tel" value={phone} onChange={e => setPhone(e.target.value)} placeholder="010-0000-0000" maxLength={20}/></Field><Field label={t("거주 지역")}><input value={area} onChange={e => setArea(e.target.value)} placeholder={t("서울 마포구")} maxLength={50}/></Field></div>
       <BirthdayField value={birthday} onChange={value => { dirty.current = true; setBirthday(value); }}/>
+      <BasketballPositionField value={basketballPosition ?? member.basketballPosition ?? ''} onChange={setBasketballPosition}/>
       {app.isAdmin && <><div className="community-divider"/>{role !== 'leader' && <MembershipField value={membershipType} onChange={setMembershipSelection}/>}<Field label={t("직책")}><select value={position} onChange={e => setPosition(e.target.value)}><option value=""></option>{POSITIONS.map(value => <option key={value} value={value}>{t(value)}</option>)}</select></Field>{!member.isRoster && <><Field label={t("권한")}><select value={role} onChange={e => setRole(e.target.value as Role)} disabled={own}>{Object.entries(roleLabels).map(([value, label]) => <option value={value} key={value}>{t(label)}</option>)}</select></Field><label className="member-permission"><span><strong>{t("일정 투표 만들기")}</strong><small>{role === 'leader' ? t("관리자는 모든 일정을 관리할 수 있어요.") : t("새 투표를 만들고 본인의 투표를 관리할 수 있어요.")}</small></span><input type="checkbox" role="switch" checked={role === 'leader' || canCreatePoll} disabled={own || role === 'leader'} onChange={e => setCanCreatePoll(e.target.checked)}/></label></>}</>}
       {app.isAdmin && member.status !== 'active' && <div className="member-approval-actions"><Button variant="secondary" icon={X} disabled={saving} onClick={() => setConfirmReject(true)}>{t("승인 거절")}</Button><Button icon={Check} loading={saving} onClick={() => void status('active')}>{t("가입 승인")}</Button></div>}
       {confirmReject && <div className="community-confirm"><span>{t("가입 신청을 거절할까요?")}</span><Button icon={X} iconOnly size="sm" variant="secondary" onClick={() => setConfirmReject(false)}>{t("취소")}</Button><Button size="sm" variant="danger" loading={saving} onClick={() => void status('rejected')}>{t("거절")}</Button></div>}

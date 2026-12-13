@@ -40,22 +40,22 @@ export function KakaoCalendarButton({ event }: { event: MoimEvent }) {
 
     useEffect(() => {
         if (app.isDemo || !userId || !app.canParticipate || !config.enabled || !config.calendar.kakao) return;
-        let active = true;
+        const controller = new AbortController();
         setEventStatus(null);
         setProblem('');
         void (async () => {
             try {
-                const result = await getAccountProviders();
-                if (!active) return;
+                const result = await getAccountProviders(controller.signal);
+                if (controller.signal.aborted) return;
                 setAccess({ uid: userId, calendar: result.calendar });
                 if (!result.calendar.kakao || result.calendar.available === false || !attending) return;
-                const status = await getKakaoCalendarEventStatus(event.id);
-                if (active) setEventStatus(status);
+                const status = await getKakaoCalendarEventStatus(event.id, controller.signal);
+                if (!controller.signal.aborted) setEventStatus(status);
             } catch (error) {
-                if (active) setProblem(errorMessage(error));
+                if (!controller.signal.aborted) setProblem(errorMessage(error));
             }
         })();
-        return () => { active = false; };
+        return () => controller.abort();
     }, [app.isDemo, userId, app.canParticipate, config.enabled, config.calendar.kakao, attending,
         event.id, event.title, event.description, event.date, event.start, event.end, event.location, revision]);
     const available = !app.isDemo && app.canParticipate && config.enabled && config.calendar.kakao

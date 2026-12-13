@@ -74,7 +74,7 @@ test('shared times, day override, voting, editing, confirmation and RSVP retain 
   await page.getByRole('button', { name: '확정하기', exact: true }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await page.getByRole('group', { name: '투표 목록' }).getByRole('button', { name: /^마감/ }).click();
-  await expect(page.locator('.poll-card').filter({ hasText: '함께하는 11월 주말 · 장소 확정' })).toContainText('일정 확정');
+  await expect(page.locator('.poll-card').filter({ hasText: '함께하는 11월 주말 · 장소 확정' }).locator('.poll-card-heading')).toContainText('일정 확정');
   const firstEventId=await page.evaluate(id=>JSON.parse(localStorage.getItem('moim-demo-v1')!).polls.find((poll:{id:string})=>poll.id===id).eventId,original.poll.id);
   await page.goto(`/calendar?event=${encodeURIComponent(firstEventId)}`);
   dialog = page.getByRole('dialog');
@@ -161,10 +161,13 @@ test('a member can explicitly submit no availability and revise it', async ({ pa
   await dialog.getByRole('button', { name: '선택 저장하기' }).click();
   await expect(dialog.getByRole('button', { name: '선택 수정하기' })).toBeVisible();
   await dialog.getByRole('button', { name: /참여 현황/ }).click();
-  await expect(dialog.locator('.poll-participant-row').filter({ hasText: '김민서' })).toContainText('가능한 시간 없음');
+  const completed = dialog.getByRole('group', { name: '완료', exact: true });
+  const waiting = dialog.getByRole('group', { name: '미응답', exact: true });
+  await expect(completed.getByRole('listitem').filter({ hasText: '김민서' })).toContainText('가능한 시간 없음');
+  await expect(waiting.getByText('김민서', { exact: true })).toHaveCount(0);
   await dialog.locator('.poll-time-cell').first().click();
   await dialog.getByRole('button', { name: '선택 수정하기' }).click();
-  await expect(dialog.locator('.poll-participant-row').filter({ hasText: '김민서' })).toContainText('참여 완료');
+  await expect(completed.getByRole('listitem').filter({ hasText: '김민서' })).toHaveText('김민서');
   await page.reload();
   await expect(page.getByRole('dialog').locator('.poll-time-cell.is-selected')).toHaveCount(1);
 });

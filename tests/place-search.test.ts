@@ -47,6 +47,15 @@ describe('NAVER place search', () => {
     fetcher.mockResolvedValue(json({ error: 'private-server-detail' }, 502));
     await expect(searchPlaces('코트')).rejects.toThrow('장소를 검색하지 못했어요.');
   });
+  it('retries a transient upstream failure once within the same search', async () => {
+    fetcher.mockResolvedValueOnce(json({ error: 'naver_search_failed' }, 502)).mockResolvedValueOnce(json({ places: [place] }));
+    await expect(searchPlaces('코트')).resolves.toEqual([place]);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(fetcher.mock.calls[0][0]).toEqual(fetcher.mock.calls[1][0]);
+    fetcher.mockClear().mockResolvedValue(json({}, 429));
+    await expect(searchPlaces('코트')).rejects.toMatchObject({ code: 'resource-exhausted' });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
   it('bounds and validates results while preserving plain text and rejecting duplicate keys or missing addresses', () => {
     expect(parsePlaces({ places: [place] })).toEqual([place]);
     for (const value of [null, {}, { places: Array(6).fill(place) }, { places: [place, place] }, { places: [{ ...place, name: '' }] }, { places: [{ ...place, address: '', roadAddress: '' }] }, { places: [{ ...place, name: 'bad\u0000' }] }]) expect(() => parsePlaces(value)).toThrow();

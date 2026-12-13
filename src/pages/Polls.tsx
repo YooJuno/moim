@@ -104,8 +104,16 @@ export function Polls() {
                 const open = isOpen(poll, app.now);
                 const canVote = open && app.canParticipate;
                 return <button className="card poll-card" key={poll.id} onClick={() => openDetail(poll)}>
-        <div className="poll-card-top"><Badge tone={poll.status === 'confirmed' ? 'green' : open ? 'blue' : 'gray'}>{poll.status === 'confirmed' ? t("일정 확정") : open ? t("투표 중") : t("마감됨")}</Badge>{open && poll.deadline && <span className="poll-deadline"><Clock3 size={13}/>{t("{0} 마감", { "0": `${shortDate(poll.deadline)} · ${formatTime(poll.deadline)}` })}</span>}</div>
-        <h2>{poll.title}</h2>{poll.description && <p className="poll-card-description">{poll.description}</p>}
+        <div className="poll-card-heading">
+          <h2>{poll.title}</h2>
+          <Badge tone={poll.status === 'confirmed' ? 'green' : open ? 'blue' : 'gray'}>
+            {poll.status === 'confirmed' ? t("일정 확정") : open ? t("투표 중") : t("마감됨")}
+          </Badge>
+        </div>
+        {open && poll.deadline && <span className="poll-deadline"><Clock3 size={13} aria-hidden="true"/>
+          {t("{0} 마감", { "0": `${shortDate(poll.deadline)} · ${formatTime(poll.deadline)}` })}
+        </span>}
+        {poll.description && <p className="poll-card-description">{poll.description}</p>}
         {first ? <div className="poll-best"><Trophy size={16}/><div><span>{t("가장 많은 인원이 가능한 시간")}</span><strong>{shortDate(first.date)} · {first.start}–{first.end}<em>{first.memberIds.length}{t("명")}</em></strong></div></div> : null}
         <div className="poll-card-bottom">
           <span className="poll-card-participation"><Users size={15} aria-hidden="true"/>{votes.length} / {activeCount}{t("명 참여")}</span>
@@ -306,8 +314,11 @@ function PollDetail({ poll, onClose, onEdit, onDelete, onConfirm, onStatus, busy
         element.addEventListener('touchcancel',cancel);
         return()=>{element.removeEventListener('touchstart',start);element.removeEventListener('touchmove',move);element.removeEventListener('touchcancel',cancel);};
     },[interactive,saving,busy,poll.id,poll.slots,shareOpen]);
-    const participantIds = new Set(votes.map(v => v.memberId));
-    const waiting = app.members.filter(m => m.status === 'active' && !participantIds.has(m.id));
+    const validSlots = new Set(poll.slotIds);
+    const responses = new Map(votes.map(vote => [vote.memberId, vote]));
+    const completed = votes.filter(vote => !open || vote.slotIds.every(id => validSlots.has(id)));
+    const completedIds = new Set(completed.map(vote => vote.memberId));
+    const waiting = app.members.filter(member => member.status === 'active' && !completedIds.has(member.id));
     const save = async () => { if (!canSave || saving || busy) return; setSaving(true); try {
         await app.saveVote(poll.id, selected);
         setSavedDraft(draftSignature(selected, unavailable));
@@ -336,8 +347,17 @@ function PollDetail({ poll, onClose, onEdit, onDelete, onConfirm, onStatus, busy
     {poll.description && <p className="poll-detail-description">{poll.description}</p>}
     {interactive && staleVote && <p className="poll-vote-changed">{t("후보 시간이 변경됐어요. 선택을 확인하고 다시 저장해 주세요.")}</p>}
     {poll.status === 'confirmed' && poll.eventId && <Link className="poll-confirmed-link" to={`/calendar?event=${encodeURIComponent(poll.eventId)}`}><CalendarCheck size={20}/><span>{t("확정된 일정 확인하기")}</span><ChevronRight size={17}/></Link>}
-    <button className="poll-participant-toggle" onClick={() => setShowParticipants(!showParticipants)} aria-expanded={showParticipants}><Users size={16}/><span>{t("참여 현황")}<strong>{votes.length}{t("명")}</strong><span className="muted">{t(" · 미응답 {0}명", {"0":waiting.length})}</span></span><ChevronRight size={16} className={showParticipants ? 'rotated' : ''}/></button>
-    {showParticipants && <div className="poll-participant-list">{votes.map(vote => { const member = app.members.find(m => m.id === vote.memberId); return <div className="poll-participant-row" key={vote.id}><Avatar member={member} name={member?.name ?? t("멤버")} size={30}/><strong>{member?.name ?? t("멤버")}</strong><span>{vote.slotIds.filter(id => poll.slotIds.includes(id)).length ? t("참여 완료") : vote.slotIds.length ? t("후보 변경 \u00B7 재응답 필요") : t("가능한 시간 없음")}</span></div>; })}{waiting.map(member => <div className="poll-participant-row" key={member.id}><Avatar member={member} size={30}/><strong>{member.name}</strong><span className="muted">{t("미응답")}</span></div>)}</div>}
+    <button className="poll-participant-toggle" onClick={() => setShowParticipants(!showParticipants)} aria-expanded={showParticipants}><Users size={16}/><span>{t("참여 현황")}<strong>{completed.length}{t("명")}</strong><span className="muted">{t(" · 미응답 {0}명", {"0":waiting.length})}</span></span><ChevronRight size={16} className={showParticipants ? 'rotated' : ''}/></button>
+    {showParticipants && <div className="poll-participant-list">
+      <PollParticipantGroup label={t("완료")} people={completed.map(vote => ({
+        id: vote.memberId, name: memberName(app.members, vote.memberId),
+        detail: vote.slotIds.length ? undefined : t("가능한 시간 없음"),
+      }))}/>
+      <PollParticipantGroup label={t("미응답")} people={waiting.map(member => ({
+        id: member.id, name: member.name,
+        detail: responses.has(member.id) ? t("후보 변경 · 재응답 필요") : undefined,
+      }))}/>
+    </div>}
     <AvailabilityResults poll={poll} votes={votes} onConfirm={confirm} disabled={busy || saving}/>
     <div className="section-head poll-grid-heading">
       <div className="poll-grid-title">
@@ -382,6 +402,18 @@ function PollDetail({ poll, onClose, onEdit, onDelete, onConfirm, onStatus, busy
         })}</tbody></table></div>
   </Modal>{draft.confirmation}</>;
 }
+function PollParticipantGroup({ label, people }: {
+    label: string;
+    people: { id: string; name: string; detail?: string }[];
+}) {
+    return <div className="poll-participant-group" role="group" aria-label={label}>
+      <strong>{label}</strong>
+      {people.length ? <ul>{[...people].sort((a, b) => a.name.localeCompare(b.name, 'ko')).map(person =>
+        <li key={person.id} title={person.detail}>{person.name}{person.detail && <span className="sr-only"> · {person.detail}</span>}</li>
+      )}</ul> : <span aria-hidden="true">—</span>}
+    </div>;
+}
+
 function AvailabilityResults({ poll, votes, onConfirm, disabled }: {
     poll: Poll;
     votes: Vote[];

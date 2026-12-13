@@ -14,6 +14,31 @@ export default defineConfig(({ command, mode }) => {
     generateBundle() {
       this.emitFile({ type: 'asset', fileName: 'version.json', source: JSON.stringify({ release }) });
     },
+    writeBundle(options, bundle) {
+      if (mode !== 'production' || !options.dir || !/^[a-f0-9]{7,40}-\d{8}T\d{6}Z$/.test(release)) return;
+      const assets = join(options.dir, 'assets');
+      const archive = '.debug/hosting-assets';
+      const current = join(archive, release);
+      mkdirSync(current, { recursive: true });
+      for (const path of Object.keys(bundle)) {
+        if (!/^assets\/[^/]+$/.test(path) || path.endsWith('.map')) continue;
+        copyFileSync(join(options.dir, path), join(current, path.slice('assets/'.length)));
+      }
+      // Open tabs can still request lazy pages from the recently replaced releases.
+      const previous = readdirSync(archive).filter(name => name !== release && /^[a-f0-9]{7,40}-\d{8}T\d{6}Z$/.test(name))
+        .sort((a, b) => statSync(join(archive, b)).mtimeMs - statSync(join(archive, a)).mtimeMs);
+      for (const [index, name] of previous.entries()) {
+        const saved = join(archive, name);
+        if (index >= 3 || Date.now() - statSync(saved).mtimeMs > 3 * 86400000) {
+          rmSync(saved, { recursive: true });
+          continue;
+        }
+        for (const file of readdirSync(saved)) {
+          const target = join(assets, file);
+          if (!existsSync(target) && !file.endsWith('.map')) copyFileSync(join(saved, file), target);
+        }
+      }
+    },
     closeBundle() {
       if (mode === 'demo' || mode.startsWith('ios') || !existsSync('dist/assets')) return;
       const archiveRoot = '.debug/sourcemaps';

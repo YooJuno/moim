@@ -291,6 +291,16 @@ describe.skipIf(!enabled)('Firebase access boundaries',()=>{
     await assertSucceeds(updateDoc(doc(client('pending'), 'members', 'pending'), { contactEmail }));
   });
 
+  it('keeps basketball positions independent of office titles and permissions', async () => {
+    const own = doc(client('member'), 'members', 'member');
+    await assertSucceeds(updateDoc(own, { basketballPosition: 'PG' }));
+    await assertFails(updateDoc(own, { basketballPosition: 'manager' }));
+    await assertFails(updateDoc(own, { basketballPosition: 'C', position: '회장' }));
+    await assertFails(updateDoc(doc(client('member'), 'members', 'creator'), { basketballPosition: 'C' }));
+    await assertSucceeds(updateDoc(doc(client('leader'), 'members', 'member'), { basketballPosition: 'PF' }));
+    await assertSucceeds(updateDoc(own, { basketballPosition: deleteField() }));
+  });
+
   it('blocks anonymous and rejected users from member content',async()=>{
     for(const db of [environment.unauthenticatedContext().firestore(),client('rejected')]) {
       await assertFails(getDoc(doc(db,'settings','club')));

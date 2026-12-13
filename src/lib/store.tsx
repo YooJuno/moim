@@ -381,10 +381,17 @@ export function AppProvider({children, pathname}: {children: ReactNode; pathname
       if(!user || (id!==user.id && !isAdmin))throw new Error('프로필을 변경할 권한이 없어요.');
       const name=profile.name.trim(),phone=profile.phone.trim(),area=profile.area.trim(),birthday=profile.birthday?.trim();
       if(id===user.id && user.status==='pending' && !registrationComplete(name,{phone,area,birthday:birthday ?? user.birthday}))throw new Error('이름·전화번호·거주 지역·생일을 모두 입력해 주세요.');
-      if(needsMemberName(name) || name.length>30 || phone.length>30 || area.length>100 || (birthday!==undefined && !validBirthday(birthday)))throw new Error('프로필 입력 내용을 확인해 주세요.');
+      const basketballPosition = profile.basketballPosition;
+      if(needsMemberName(name) || name.length>30 || phone.length>30 || area.length>100 || (birthday!==undefined && !validBirthday(birthday))
+        || (basketballPosition !== undefined && !['', 'PG', 'SG', 'SF', 'PF', 'C'].includes(basketballPosition)))throw new Error('프로필 입력 내용을 확인해 주세요.');
       const build=(current?:AppData['profiles'][number],member?:Member)=>{const value=birthday===undefined ? member?.birthday ?? current?.birthday:birthday;return {id,phone,area,...(value ? {birthday:value}:{}),...(current?.language ? {language:current.language}:{}),...(current?.theme ? {theme:current.theme}:{})};};
-      if(isDemo){const current=dataRef.current;const next=build(current.profiles.find(item=>item.id===id),current.members.find(member=>member.id===id));applyDemo({...current,members:current.members.map(member=>{if(member.id!==id)return member;const {birthday:_oldBirthday,...fields}=member;return {...fields,name,phone,area,...(next.birthday ? {birthday:next.birthday}:{})};}),profiles:replace(current.profiles,next)});}
-      else await runTransaction(database(),async transaction=>{const profileRef=doc(database(),'profiles',id),memberRef=doc(database(),'members',id);const [snapshot,member]=await Promise.all([transaction.get(profileRef),transaction.get(memberRef)]);const next=build(snapshot.exists() ? snapshot.data() as AppData['profiles'][number]:undefined,member.exists() ? member.data() as Member:undefined);transaction.update(memberRef,{name,phone,area,birthday:next.birthday ?? deleteField()});transaction.set(profileRef,next);});
+      if(isDemo){const current=dataRef.current;const next=build(current.profiles.find(item=>item.id===id),current.members.find(member=>member.id===id));applyDemo({...current,members:current.members.map(member=>{if(member.id!==id)return member;const {birthday:_oldBirthday,...fields}=member;if (basketballPosition !== undefined) {
+          if (basketballPosition) fields.basketballPosition = basketballPosition;
+          else delete fields.basketballPosition;
+        }
+        return {...fields,name,phone,area,...(next.birthday ? {birthday:next.birthday}:{})};}),profiles:replace(current.profiles,next)});}
+      else await runTransaction(database(),async transaction=>{const profileRef=doc(database(),'profiles',id),memberRef=doc(database(),'members',id);const [snapshot,member]=await Promise.all([transaction.get(profileRef),transaction.get(memberRef)]);const next=build(snapshot.exists() ? snapshot.data() as AppData['profiles'][number]:undefined,member.exists() ? member.data() as Member:undefined);transaction.update(memberRef,{name,phone,area,birthday:next.birthday ?? deleteField(),
+        ...(basketballPosition !== undefined ? { basketballPosition: basketballPosition || deleteField() } : {})});transaction.set(profileRef,next);});
     },
     async addRosterMember(input) {
       admin();const name=input.name.trim(),phone=input.phone.trim(),area=input.area.trim(),birthday=input.birthday?.trim(),position=input.position?.trim();
@@ -401,7 +408,8 @@ export function AppProvider({children, pathname}: {children: ReactNode; pathname
         if(!source?.isRoster || !target || target.isRoster || !target.email)throw new Error('명부와 가입 계정을 다시 확인해 주세요.');
         const birthday=source.birthday ?? sourceProfile?.birthday ?? target.birthday ?? targetProfile?.birthday;
         const membershipType=target.role==='leader' ? 'regular' : source.membershipType ?? target.membershipType;
-        const member:Member={...target,name:source.name,status:'active',isRoster:false,...(membershipType ? {membershipType}:{}),...(source.position && canonicalPositions.includes(source.position) ? {position:source.position}:{}),...(birthday ? {birthday}:{})};
+        const basketballPosition = target.basketballPosition ?? source.basketballPosition;
+        const member:Member={...target,name:source.name,status:'active',isRoster:false,...(basketballPosition ? {basketballPosition} : {}),...(membershipType ? {membershipType}:{}),...(source.position && canonicalPositions.includes(source.position) ? {position:source.position}:{}),...(birthday ? {birthday}:{})};
         const profile={id:userId,phone:sourceProfile?.phone || targetProfile?.phone || '',area:sourceProfile?.area || targetProfile?.area || '',...(birthday ? {birthday}:{}),...(targetProfile?.language ? {language:targetProfile.language}:{}),...(targetProfile?.theme ? {theme:targetProfile.theme}:{})};
         return {member:{...member,phone:profile.phone,area:profile.area},profile};
       };

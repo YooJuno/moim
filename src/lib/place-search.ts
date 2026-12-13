@@ -11,25 +11,26 @@ export interface PlaceSearchResult {
 const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
 const text = (value: unknown, max: number): value is string => typeof value === 'string' && value.length <= max && !/[\u0000-\u001f\u007f]/.test(value);
 
-async function request(path: string, signal?: AbortSignal, token?: string): Promise<unknown> {
+async function request(path: string, signal: AbortSignal, token: string): Promise<unknown> {
   const base = getAuthAPIURL();
   if (!base) throw new Error('지금은 네이버 장소 검색을 사용할 수 없어요.');
-  const controller = new AbortController();
-  const abort = () => controller.abort();
-  if (signal?.aborted) controller.abort();
-  else signal?.addEventListener('abort', abort, { once: true });
-  const timer = setTimeout(abort, 10000);
+  const url = new URL(path, base);
+  const options: RequestInit = { signal, credentials: 'omit', cache: 'no-store', headers: { Authorization: `Bearer ${token}` } };
+  const retryable = [502, 503, 504];
   try {
-    const response = await fetch(new URL(path, base), { signal: controller.signal, credentials: 'omit', cache: 'no-store', ...(token ? { headers: { Authorization: `Bearer ${token}` } } : {}) });
-    if (!response.ok) throw new Error(response.status === 401 || response.status === 403 ? '로그인 계정을 다시 확인해 주세요.' : '장소를 검색하지 못했어요. 잠시 후 다시 시도해 주세요.');
+    const initial = await fetch(url, options);
+    signal.throwIfAborted();
+    const response = retryable.includes(initial.status) ? await fetch(url, options) : initial;
+    if (response.status === 401 || response.status === 403)
+      throw Object.assign(new Error('로그인 계정을 다시 확인해 주세요.'), { code: response.status === 401 ? 'unauthenticated' : 'permission-denied' });
+    if (!response.ok) throw Object.assign(new Error('장소를 검색하지 못했어요. 잠시 후 다시 시도해 주세요.'), {
+      code: response.status === 429 ? 'resource-exhausted' : response.status >= 500 ? 'unavailable' : 'application-error',
+    });
     return await response.json();
   } catch (error) {
-    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-    if (error instanceof Error && error.name !== 'AbortError' && error.name !== 'TypeError' && error.name !== 'SyntaxError') throw error;
-    throw new Error('장소를 검색하지 못했어요. 잠시 후 다시 시도해 주세요.');
-  } finally {
-    clearTimeout(timer);
-    signal?.removeEventListener('abort', abort);
+    signal.throwIfAborted();
+    if (error instanceof Error && error.name !== 'TypeError' && error.name !== 'SyntaxError') throw error;
+    throw Object.assign(new Error('장소를 검색하지 못했어요. 잠시 후 다시 시도해 주세요.'), { code: 'network-error' });
   }
 }
 

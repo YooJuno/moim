@@ -1,7 +1,9 @@
 .polls-page .poll-grid { gap: 14px; margin-top: 16px; }
 .polls-page .poll-card { display: flex; flex-direction: column; align-items: stretch; padding: 14px 16px; }
-.polls-page .poll-card-top { margin-bottom: 5px; }
-.polls-page .poll-card h2 { font-size: 18px; font-weight: 700; }
+.poll-card-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; margin-bottom: 5px; }
+.polls-page .poll-card-heading h2 { min-width: 0; margin: 0; font-size: 18px; font-weight: 700; overflow-wrap: anywhere; }
+.poll-card-heading .badge { flex-shrink: 0; white-space: nowrap; }
+.polls-page .poll-deadline { margin-bottom: 4px; }
 .polls-page .poll-card-description { margin-bottom: 0; color: var(--text-6b7684); }
 .polls-page .poll-best { margin-block: 6px 3px; min-height: 0; padding: 6px 8px; }
 .polls-page .poll-best div > span { margin-bottom: 2px; }

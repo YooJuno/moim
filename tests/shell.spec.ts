@@ -6,6 +6,7 @@ test('mobile navigation keeps the ledger accessible after removing the rules men
   await expect(page.getByRole('navigation',{name:'주 탐색'})).toBeVisible();
   await page.getByRole('button',{name:'더보기',exact:true}).click();
   const menu = page.locator('.mobile-more');
+  await expect(menu.getByRole('link', { name: '내 정보', exact: true })).toHaveCount(0);
   await expect(menu.getByRole('link',{name:'모임 회칙'})).toHaveCount(0);
   await menu.getByRole('link',{name:'회계 장부'}).click();
   await expect(page.getByRole('heading',{name:'회계 장부',exact:true})).toBeVisible();
