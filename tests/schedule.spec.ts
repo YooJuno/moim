@@ -157,7 +157,7 @@ test('calendar and multi-date picker name Korean public holidays and indicate mi
 test('a member can explicitly submit no availability and revise it', async ({ page }) => {
   await page.goto('/polls?poll=poll-weekend');
   const dialog = page.getByRole('dialog');
-  await dialog.getByRole('button', { name: '가능한 시간이 없어요' }).click();
+  await dialog.getByRole('button', { name: '가능 시간 없음' }).click();
   await dialog.getByRole('button', { name: '선택 저장하기' }).click();
   await expect(dialog.getByRole('button', { name: '선택 수정하기' })).toBeVisible();
   await dialog.getByRole('button', { name: /참여 현황/ }).click();

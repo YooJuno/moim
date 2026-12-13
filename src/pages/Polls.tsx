@@ -316,7 +316,6 @@ function PollDetail({ poll, onClose, onEdit, onDelete, onConfirm, onStatus, busy
           {label:t('투표 삭제'),icon:Trash2,onSelect:()=>draft.guard(onDelete),danger:true},
         ]}/>}</>}
       footer={<div className="poll-detail-footer">
-      {interactive && <button className={`poll-unavailable ${unavailable ? 'active' : ''}`} aria-pressed={unavailable} onClick={() => { setUnavailable(!unavailable); setSelected([]); }} disabled={saving || busy}><span className="poll-check-box">{unavailable && <Check size={13}/>}</span>{t("가능한 시간이 없어요")}</button>}
       <div className="poll-detail-actions">
         {app.isAdmin && poll.status !== 'confirmed' && <Button iconOnly variant="secondary" icon={CalendarCheck} onClick={() => confirm()} disabled={busy || saving}>{t("일정 확정")}</Button>}
         {interactive ? <Button iconOnly icon={Save} loading={saving} disabled={!canSave || busy} onClick={save}>{ownVote ? t("선택 수정하기") : t("선택 저장하기")}</Button> : <Button icon={X} iconOnly variant="secondary" onClick={draft.close}>{t("닫기")}</Button>}
@@ -328,7 +327,23 @@ function PollDetail({ poll, onClose, onEdit, onDelete, onConfirm, onStatus, busy
     <button className="poll-participant-toggle" onClick={() => setShowParticipants(!showParticipants)} aria-expanded={showParticipants}><Users size={16}/><span>{t("참여 현황")}<strong>{votes.length}{t("명")}</strong><span className="muted">{t(" · 미응답 {0}명", {"0":waiting.length})}</span></span><ChevronRight size={16} className={showParticipants ? 'rotated' : ''}/></button>
     {showParticipants && <div className="poll-participant-list">{votes.map(vote => { const member = app.members.find(m => m.id === vote.memberId); return <div className="poll-participant-row" key={vote.id}><Avatar member={member} name={member?.name ?? t("멤버")} size={30}/><strong>{member?.name ?? t("멤버")}</strong><span>{vote.slotIds.filter(id => poll.slotIds.includes(id)).length ? t("참여 완료") : vote.slotIds.length ? t("후보 변경 \u00B7 재응답 필요") : t("가능한 시간 없음")}</span></div>; })}{waiting.map(member => <div className="poll-participant-row" key={member.id}><Avatar member={member} size={30}/><strong>{member.name}</strong><span className="muted">{t("미응답")}</span></div>)}</div>}
     <AvailabilityResults poll={poll} votes={votes} onConfirm={confirm} disabled={busy || saving}/>
-    <div className="section-head poll-grid-heading"><div><h3>{interactive ? t("시간 선택") : t("투표 결과")}</h3></div><div className="poll-grid-controls">{interactive && <span className="muted poll-grid-instruction"><span className="poll-pointer-hint">{t("드래그로 선택")}</span><span className="poll-touch-hint">{t("꾹 눌러 여러 칸 선택")}</span></span>}<span className="poll-grid-legend"><i />{t("가능 인원")}</span></div></div>
+    <div className="section-head poll-grid-heading">
+      <div className="poll-grid-title">
+        <h3>{interactive ? t("시간 선택") : t("투표 결과")}</h3>
+        {interactive && <span className="muted poll-grid-instruction">
+          <span className="poll-pointer-hint">{t("드래그로 선택")}</span>
+          <span className="poll-touch-hint">{t("꾹 눌러 여러 칸 선택")}</span>
+        </span>}
+      </div>
+      <div className="poll-grid-controls">
+        <span className="poll-grid-legend"><i />{t("가능 인원")}</span>
+        {interactive && <button type="button" className="poll-unavailable" aria-pressed={unavailable}
+          onClick={() => { setUnavailable(!unavailable); setSelected([]); }} disabled={saving || busy}>
+          <span className="poll-check-box" aria-hidden="true">{unavailable && <Check size={13}/>}</span>
+          {t("가능 시간 없음")}
+        </button>}
+      </div>
+    </div>
     <div ref={grid} className="poll-time-scroll"><table className="poll-time-table"><thead className={interactive ? 'has-day-toggles' : undefined}><tr><th scope="col">{t("시간")}</th>{dates.map(date => {
             const ids = gridIndex.dayIds.get(date) ?? [];
             const all = ids.length > 0 && ids.every(id => selectedIds.has(id));
@@ -378,7 +393,7 @@ function AvailabilityResults({ poll, votes, onConfirm, disabled }: {
           </summary><div>{window.memberIds.map(id => <span key={id}><Avatar member={app.members.find(member => member.id === id)} name={memberName(app.members, id)} size={25}/>{memberName(app.members, id)}</span>)}</div></details>
           {canConfirm && <Button iconOnly variant="ghost" icon={CalendarCheck} disabled={disabled} onClick={() => onConfirm(window)} aria-label={t("{0} {1}\u2013{2} 일정 확정", { "0": formatDate(window.date), "1": window.start, "2": window.end })}>{t("일정 확정")}</Button>}
         </article>)}
-      </div> : <p className="poll-availability-empty">{votes.length ? t("가능한 시간이 없어요") : t("아직 응답한 멤버가 없어요.")}</p>)}</div>
+      </div> : <p className="poll-availability-empty">{votes.length ? t("가능 시간 없음") : t("아직 응답한 멤버가 없어요.")}</p>)}</div>
     </section>;
 }
 

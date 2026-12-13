@@ -105,7 +105,7 @@ export const messagesEn: Record<string, string> = {
   '가능한 시간대': 'Available times',
   '가능한 시간을 골라 주세요': 'Choose the times you are available',
   '가능한 시간을 저장했어요.': 'Your availability has been saved.',
-  '가능한 시간이 없어요': 'No available times',
+  '가능 시간 없음': 'No availability',
   '가입 대기': 'Pending membership',
   '가입 대기 중인 사람이 없어요': 'No pending requests',
   '가입 상태': 'Membership status',

@@ -51,8 +51,11 @@ async function exerciseAllDay(page: Page, touch = false) {
   await expect(selected).toHaveCount(5);
   await activate(second);
   await expect(selected).toHaveCount(6);
-  const unavailable = dialog.getByRole('button', { name: '가능한 시간이 없어요', exact: true });
+  const unavailable = dialog.locator('.poll-grid-heading').getByRole('button', { name: '가능 시간 없음', exact: true });
+  const idleBackground = await unavailable.evaluate(button => getComputedStyle(button).backgroundColor);
   await activate(unavailable);
+  await expect(unavailable).toHaveAttribute('aria-pressed', 'true');
+  expect(await unavailable.evaluate(button => getComputedStyle(button).backgroundColor)).not.toBe(idleBackground);
   await expect(selected).toHaveCount(0);
   await expect(first).toHaveAttribute('aria-pressed', 'false');
   await activate(first);
