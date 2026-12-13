@@ -245,6 +245,8 @@ export const messagesEn: Record<string, string> = {
   '댓글을 남겨주세요': 'Write a comment',
   '더 보기': 'See more',
   '더보기': 'More',
+  '이름이나 일정 검색': 'Search by name or event',
+  '후보 {0}명': '{0} suggested',
   '출석부': 'Attendance',
   '설문 만들기': 'Create survey',
   '설문 제목': 'Survey title',

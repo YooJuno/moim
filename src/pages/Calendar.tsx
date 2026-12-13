@@ -243,7 +243,7 @@ function EventDetail({ event, onClose, onMvp, onEdit, onDelete }: {
           return <div key={rsvp.id}><Avatar member={member} name={name} size={34}/><span>{name}</span></div>;
       })}</div>}
     </section>
-    {app.isAdmin && eventHasEnded(event, app.now) && <EventAttendance key={`attendance-${event.id}`} event={event} rsvps={rsvps}/>}
+    {app.isAdmin && eventHasEnded(event, app.now) && <EventAttendance key={`attendance-${event.id}`} event={event}/>}
     <MvpVoting key={event.id} event={event} onOpenDetails={onMvp}/>
   </Modal>
   {app.isAdmin && locationOpen && <EventLocationEditor key={event.id} event={event} onClose={() => setLocationOpen(false)}/>}
