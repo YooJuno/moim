@@ -10,8 +10,10 @@ import { LoginScreen } from './pages/Login';
 import { BoardIcon } from './components/BoardIcon';
 import { GuidedTour } from './components/GuidedTour';
 import { ProfileMenu } from './components/ProfileMenu';
+import { ContactEmailSetup } from './components/ContactEmailSetup';
 import { RegistrationSetup } from './components/RegistrationSetup';
 import { registrationComplete } from './lib/registration';
+import { memberContactEmail } from './lib/member-email';
 import { MvpNotifications } from './components/MvpVoting';
 import { Avatar, Badge, Button, Field, IconButton, useToast } from './components/ui';
 import { errorMessage } from './lib/utils';
@@ -64,6 +66,7 @@ export default function App() {
     const ownProfile = app.profiles.find(profile => profile.id === app.user?.id);
     if ((!ownProfile && app.user.status === 'pending') || (ownProfile && !registrationComplete(app.user.name, { ...ownProfile, birthday: ownProfile.birthday ?? app.user.birthday })))
         return <RegistrationSetup key={app.user.id}/>;
+    if (!app.user.isRoster && !memberContactEmail(app.user)) return <ContactEmailSetup key={app.user.id}/>;
     const visibleNav = navItems.filter(item => item.to !== '/attendance' || app.canParticipate);
     const current = visibleNav.find(n => n.to === '/' ? location.pathname === '/' : location.pathname.startsWith(n.to));
     return <div className="app-shell"><GuidedTour /><a className="skip-link" href="#main-content">{t("본문으로 이동")}</a><aside className="sidebar"><Link to="/" aria-label={t("모임 홈")}><Brand /></Link><Link className="group-switch" data-tour="group" to={app.isAdmin ? "/settings" : "/"}><span className="group-symbol">{app.settings.photoURL ? <img src={app.settings.photoURL} alt={t("모임 사진")}/> : app.settings.name.charAt(0)}</span><div><strong>{app.settings.name}</strong><span>{members}{t("명")}</span></div>{app.isAdmin && <SettingsIcon size={15}/>}</Link><div className="nav-section-label">{t("우리 모임")}</div><nav className="desktop-nav">{visibleNav.map(({ to, label, icon: Icon }, i) => <NavLink key={to} to={to} end={to === '/'} data-tour={`nav-${to.slice(1) || 'home'}`} className={({ isActive }) => `nav-link ${isActive ? 'active' : ''} ${i === 4 ? 'nav-link-divider' : ''}`}><Icon size={20}/><span>{t(label)}</span>{to === '/polls' && activePolls > 0 && <span className="nav-count">{activePolls}</span>}{to === '/members' && app.isAdmin && pending > 0 && <span className="pending-nav-dot"/>}</NavLink>)}</nav><div className="sidebar-bottom">{app.isDemo && <Link to={app.isAdmin ? "/settings" : "/profile"} className="demo-mode"><span /><div><strong>{t("데모 모드")}</strong><span>{t("브라우저에 저장")}</span></div></Link>}{app.isAdmin && <NavLink to="/settings" data-tour="settings" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}><SettingsIcon size={19}/><span>{t("모임 설정")}</span></NavLink>}<Link to="/profile" className="sidebar-profile"><Avatar member={app.user} size={36}/><div><strong>{app.user.name}</strong><span>{app.isAdmin ? t("관리자") : app.user.role === 'treasurer' ? t("회계 담당") : t("일반")}</span></div><ChevronRight size={17}/></Link></div></aside>

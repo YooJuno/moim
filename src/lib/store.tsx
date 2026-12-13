@@ -18,6 +18,7 @@ import { reportError } from './telemetry';
 import { kickKakaoCalendarSync } from './social-auth';
 import { needsMemberName } from '../../shared/member-name';
 import { registrationComplete } from './registration';
+import { validContactEmail } from './member-email';
 import { isMvpCandidate, mvpGuestCandidateId, mvpWindow } from './mvp';
 import { classifyBankTransactions, MAX_BANK_IMPORT_ROWS } from './bank-import';
 import type { TelemetryContext } from '../../shared/error-telemetry';
@@ -363,6 +364,18 @@ export function AppProvider({children, pathname}: {children: ReactNode; pathname
       const id=user.id;const build=(current?:AppData['profiles'][number])=>({...current,id,phone:current?.phone ?? '',area:current?.area ?? '',language:preferences.language,theme:preferences.theme});
       if(isDemo)applyDemo({...dataRef.current,profiles:replace(dataRef.current.profiles,build(dataRef.current.profiles.find(profile=>profile.id===id)))});
       else await runTransaction(database(),async transaction=>{const profileRef=doc(database(),'profiles',id);const snapshot=await transaction.get(profileRef);transaction.set(profileRef,build(snapshot.exists() ? snapshot.data() as AppData['profiles'][number]:undefined));});
+    },
+    async saveContactEmail(value) {
+      if (!user || !['active', 'pending'].includes(user.status) || user.isRoster)
+        throw new Error('로그인 후 이메일을 등록해 주세요.');
+      const contactEmail = value.trim();
+      if (!validContactEmail(contactEmail)) throw new Error('이메일 주소를 확인해 주세요.');
+      if (isDemo) {
+        const current = dataRef.current;
+        applyDemo({ ...current, members: current.members.map(member => member.id === user.id ? { ...member, contactEmail } : member) });
+      } else {
+        await updateDoc(doc(database(), 'members', user.id), { contactEmail });
+      }
     },
     async saveProfile(id,profile) {
       if(!user || (id!==user.id && !isAdmin))throw new Error('프로필을 변경할 권한이 없어요.');

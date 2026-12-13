@@ -20,11 +20,15 @@ service cloud.firestore {
         && profile.area is string && profile.area.matches('.*[^\\s].*') && validBirthday(profile.birthday)
         && data.phone == profile.phone && data.area == profile.area && data.birthday == profile.birthday;
     }
+    function validContactEmail(email) {
+      return email is string && email.size() <= 320 && email.matches('^[^\\s@,]+@[^\\s@,]+[.][^\\s@,]+$');
+    }
     function validMember(data, memberId) {
-      return data.keys().hasOnly(['id','name','email','photoURL','role','status','canCreatePoll','joinedAt','isRoster','position','birthday','phone','area','membershipType','removedAt','removedBy'])
+      return data.keys().hasOnly(['id','name','email','photoURL','role','status','canCreatePoll','joinedAt','isRoster','position','birthday','phone','area','membershipType','removedAt','removedBy','contactEmail'])
         && data.keys().hasAll(['id','name','email','role','status','canCreatePoll','joinedAt'])
         && data.id == memberId && data.name is string && data.name.size() > 0 && data.name.size() <= 30
         && data.email is string && data.email.size() <= 320
+        && (!('contactEmail' in data) || validContactEmail(data.contactEmail))
         && (!('phone' in data) || (data.phone is string && data.phone.size() <= 30))
         && (!('area' in data) || (data.area is string && data.area.size() <= 100))
         && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 2000))
@@ -227,6 +231,7 @@ service cloud.firestore {
       allow get: if signedIn() && (request.auth.uid == memberId || admin() || (readable() && resource.data.status == 'active'));
       allow list: if admin() || (readable() && resource.data.status == 'active');
       allow create: if validMember(request.resource.data, memberId) && canonicalPosition(request.resource.data) && !('removedAt' in request.resource.data) && !('removedBy' in request.resource.data)
+        && !('contactEmail' in request.resource.data)
         && ((signedIn() && request.auth.uid == memberId && request.resource.data.email == request.auth.token.email
           && request.resource.data.role == 'member' && request.resource.data.status == 'pending' && request.resource.data.canCreatePoll == false
           && (!('isRoster' in request.resource.data) || request.resource.data.isRoster == false)
@@ -241,6 +246,9 @@ service cloud.firestore {
             && request.auth.token.get('email_verified',false) == true
             && request.resource.data.email == request.auth.token.email && request.resource.data.email != ''
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['email','name']))
+          || (request.auth.uid == memberId && resource.data.status in ['active','pending']
+            && resource.data.get('isRoster',false) == false && 'contactEmail' in request.resource.data
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['contactEmail']))
           || (request.auth.uid == memberId && resource.data.status == 'pending' && request.resource.data.status == 'active'
             && resource.data.role == 'member' && resource.data.canCreatePoll == false && resource.data.get('isRoster',false) == false
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','name','birthday','phone','area'])

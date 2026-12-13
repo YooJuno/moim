@@ -277,6 +277,20 @@ describe.skipIf(!enabled)('Firebase access boundaries',()=>{
     await assertFails(updateDoc(doc(other, 'members', 'member'), { email: 'other@example.com' }));
   });
 
+  it('lets a member save an invitation email without changing their sign-in address or role', async () => {
+    const contactEmail = 'calendar@example.com';
+    const own = doc(client('member'), 'members', 'member');
+    await assertFails(updateDoc(own, { contactEmail: 'two@example.com,other@example.com' }));
+    await assertFails(updateDoc(own, { contactEmail, email: contactEmail }));
+    await assertFails(updateDoc(own, { contactEmail, role: 'leader' }));
+    await assertFails(updateDoc(doc(client('leader'), 'members', 'member'), { contactEmail }));
+    await assertFails(updateDoc(doc(client('rejected'), 'members', 'rejected'), { contactEmail }));
+    await assertSucceeds(updateDoc(own, { contactEmail }));
+    expect((await getDoc(own)).data()).toMatchObject({ email: 'member@example.com', contactEmail, role: 'member' });
+    await assertSucceeds(updateDoc(own, { name: 'Updated name' }));
+    await assertSucceeds(updateDoc(doc(client('pending'), 'members', 'pending'), { contactEmail }));
+  });
+
   it('blocks anonymous and rejected users from member content',async()=>{
     for(const db of [environment.unauthenticatedContext().firestore(),client('rejected')]) {
       await assertFails(getDoc(doc(db,'settings','club')));

@@ -1,3 +1,4 @@
+import { memberContactEmail } from '../lib/member-email';
 import { useI18n } from "../lib/preferences";
 import { useState } from 'react';
 import { CalendarCheck, CalendarPlus, Check, Clock3, ExternalLink, Link2, MapPin, Send, Users, X } from 'lucide-react';
@@ -65,7 +66,7 @@ export function GoogleCalendarInvite({ event, onClose }: {
         let nextLink = pendingLink;
         try {
             if (!nextLink) {
-                nextLink = await syncGoogleCalendarEvent(event, recipients.map(member => ({ id: member.id, email: member.email, name: member.name })));
+                nextLink = await syncGoogleCalendarEvent(event, recipients.map(member => ({ id: member.id, email: memberContactEmail(member), name: member.name })));
                 setPendingLink(nextLink);
             }
             if (!nextLink)
@@ -99,7 +100,7 @@ export function GoogleCalendarInvite({ event, onClose }: {
     <div className="google-calendar-recipients-head"><h3><Users size={16}/>{t("초대할 멤버")}<span>{recipients.length}{t("명")}</span></h3><div><button type="button" disabled={foreignOwner || busy !== null || !!pendingLink || attending.length === 0} onClick={() => setSelection(null)}>{t("참석 멤버 선택")}</button><button type="button" disabled={foreignOwner || busy !== null || !!pendingLink || !recipients.length} onClick={() => setSelection([])}>{t("선택 해제")}</button></div></div>
     <div className="google-calendar-members">{eligible.length ? eligible.map(member => {
             const status = replies.get(member.id);
-            return <label className="google-calendar-member" key={member.id}><input type="checkbox" aria-label={t("{0} 초대", { "0": member.name })} checked={selected.includes(member.id)} disabled={foreignOwner || busy !== null || !!pendingLink} onChange={() => setSelection(selected.includes(member.id) ? selected.filter(id => id !== member.id) : [...selected, member.id])}/><Avatar member={member} size={33}/><span className="google-calendar-member-info"><strong>{member.name}</strong><span>{member.email}</span></span>{status === 'going' ? <Badge tone="green">{t("참여 예정")}</Badge> : <Badge tone="gray">{t("미응답")}</Badge>}</label>;
+            return <label className="google-calendar-member" key={member.id}><input type="checkbox" aria-label={t("{0} 초대", { "0": member.name })} checked={selected.includes(member.id)} disabled={foreignOwner || busy !== null || !!pendingLink} onChange={() => setSelection(selected.includes(member.id) ? selected.filter(id => id !== member.id) : [...selected, member.id])}/><Avatar member={member} size={33}/><span className="google-calendar-member-info"><strong>{member.name}</strong><span>{memberContactEmail(member)}</span></span>{status === 'going' ? <Badge tone="green">{t("참여 예정")}</Badge> : <Badge tone="gray">{t("미응답")}</Badge>}</label>;
         }) : <p className="google-calendar-empty">{t("초대할 멤버가 없어요.")}</p>}</div>
     {missingEmailCount > 0 && <p className="google-calendar-notice">{t("이메일이 등록되지 않은 참석자 {0}명", { "0": missingEmailCount })}</p>}
     <p className="google-calendar-notice">{t("내 Google 기본 캘린더에 저장하고, 선택한 멤버에게 이메일로 초대해요.")}</p>

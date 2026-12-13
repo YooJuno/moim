@@ -1,6 +1,7 @@
 import { GoogleAuthProvider, onAuthStateChanged, reauthenticateWithCredential, reauthenticateWithPopup } from 'firebase/auth';
 import { auth, isDemo } from './firebase-auth';
 import type { CalendarLink, Member, MoimEvent, Rsvp } from './types';
+import { memberContactEmail } from './member-email';
 import { isNativeApp } from '../native/platform';
 
 const API='https://www.googleapis.com/calendar/v3/calendars/primary/events';
@@ -47,13 +48,12 @@ const normalizeEmail = (value: string) => value.trim().toLowerCase();
 export function googleInviteRoster(members: Member[], rsvps: Rsvp[], eventId: string, ownerId?: string, ownerEmail?: string) {
   const replies = new Map(rsvps.filter(rsvp => rsvp.eventId === eventId).map(rsvp => [rsvp.memberId, rsvp.status]));
   const active = members.filter(member => member.status === 'active' && !member.removedAt && member.id !== ownerId);
-  const usableEmail = (member: Member) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizeEmail(member.email));
-  const candidates = active.filter(member => replies.get(member.id) !== 'notGoing' && usableEmail(member));
-  const missingEmailCount = active.filter(member => replies.get(member.id) === 'going' && !usableEmail(member)).length;
+  const candidates = active.filter(member => replies.get(member.id) !== 'notGoing' && memberContactEmail(member));
+  const missingEmailCount = active.filter(member => replies.get(member.id) === 'going' && !memberContactEmail(member)).length;
   candidates.sort((a, b) => Number(replies.get(b.id) === 'going') - Number(replies.get(a.id) === 'going') || a.name.localeCompare(b.name));
   const seen = new Set(ownerEmail ? [normalizeEmail(ownerEmail)] : []);
   const eligible = candidates.filter(member => {
-    const email = normalizeEmail(member.email);
+    const email = normalizeEmail(memberContactEmail(member));
     if (seen.has(email)) return false;
     seen.add(email);
     return true;

@@ -22,7 +22,7 @@ it('prioritizes confirmed attendees and filters duplicate, declined and organize
   });
   const reply = (memberId: string, status: 'going' | 'notGoing') => ({ id: memberId, memberId, eventId: event.id, status, updatedAt: '' });
   const roster = googleInviteRoster([
-    member('awaiting', 'guest@example.com'), member('confirmed', ' GUEST@example.com '),
+    member('awaiting', 'guest@example.com'), { ...member('confirmed', ''), contactEmail: ' GUEST@example.com ' },
     member('declined', 'declined@example.com'), member('owner', 'owner@example.com'),
     member('same-owner-email', 'OWNER@example.com'), member('manual', 'manual@example.com'),
     { ...member('removed', 'removed@example.com'), removedAt: '2026-10-24' },

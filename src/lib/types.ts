@@ -4,7 +4,7 @@ import type { Timestamp } from 'firebase/firestore';
 export type Role = 'leader' | 'treasurer' | 'member';
 export type MemberStatus = 'active' | 'pending' | 'rejected';
 export type MembershipType = 'regular' | 'nonMember';
-export interface Member { removedAt?: string; removedBy?: string; id: string; name: string; email: string; phone?: string; area?: string; photoURL?: string; isRoster?: boolean; position?: string; birthday?: string; role: Role; status: MemberStatus; membershipType?: MembershipType; canCreatePoll: boolean; joinedAt: string }
+export interface Member { removedAt?: string; removedBy?: string; id: string; name: string; email: string; contactEmail?: string; phone?: string; area?: string; photoURL?: string; isRoster?: boolean; position?: string; birthday?: string; role: Role; status: MemberStatus; membershipType?: MembershipType; canCreatePoll: boolean; joinedAt: string }
 export interface UserPreferences { language: 'ko' | 'en'; theme: 'system' | 'light' | 'dark' }
 export interface Profile { id: string; phone: string; area: string; birthday?: string; language?: UserPreferences['language']; theme?: UserPreferences['theme'] }
 export interface Settings { name: string; description: string; photoURL?: string; bankName?: string; bankAccount?: string; smsEnabled?: boolean; smsAutoOnConfirm?: boolean; requireApproval?: boolean }
@@ -42,6 +42,7 @@ export interface AppContextValue extends AppData {
   saveReceipt: (entryId: string, file: File | null) => Promise<void>;
   saveSettings: (settings: Settings) => Promise<void>;
   savePreferences: (preferences: UserPreferences) => Promise<void>;
+  saveContactEmail: (email: string) => Promise<void>;
   saveProfile: (id: string, data: { name: string; phone: string; area: string; birthday?: string }) => Promise<void>;
   importBankTransactions: (transactions: BankTransaction[]) => Promise<{ added: number; skipped: number }>;
   removeMember: (id: string) => Promise<void>;

@@ -117,3 +117,25 @@ test('late provider fields fill untouched inputs without replacing edits',async(
   await expect(page.getByLabel(/^거주 지역/)).toHaveValue('서울 중랑구');
   await expect(page.getByRole('textbox',{name:'생일',exact:true})).toHaveValue('03-04');
 });
+
+
+test('a member without an email adds an invitation address and resumes the original link', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/profile');
+  await page.getByRole('button', { name: '저장하기', exact: true }).click();
+  await page.evaluate(() => {
+    const data = JSON.parse(localStorage.getItem('moim-demo-v1')!);
+    data.members.find((member: { id: string }) => member.id === 'demo-me').email = '';
+    localStorage.setItem('moim-demo-v1', JSON.stringify(data));
+  });
+  await page.goto('/polls?poll=poll-weekend');
+  await expect(page.getByRole('heading', { name: '이메일 등록' })).toBeVisible();
+  const email = page.getByRole('textbox', { name: /^이메일/ });
+  await email.fill('calendar@example.com');
+  await page.getByRole('button', { name: '저장하고 계속', exact: true }).click();
+  await expect(page.getByRole('dialog')).toHaveAccessibleName('다음 모임, 언제 만날까요?');
+  await page.reload();
+  await expect(page.getByRole('dialog')).toHaveAccessibleName('다음 모임, 언제 만날까요?');
+  await page.goto('/profile');
+  await expect(page.getByText('calendar@example.com', { exact: true })).toBeVisible();
+});
